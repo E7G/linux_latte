@@ -1,0 +1,227 @@
+name: Mi Pad 2 7.2 release kernel configuration
+
+on:
+  pull_request:
+    branches: [codex/mipad2-7.2-integrated]
+    paths:
+      - arch/x86/configs/xiaomipad2_defconfig
+      - drivers/acpi/pmic/Kconfig
+      - drivers/iio/adc/Kconfig
+      - fs/erofs/Kconfig
+      - net/netfilter/Kconfig
+      - fix_file/tests/mipad2-kernel-config-audit.sh
+      - scripts/mipad2_verify_release_modules.py
+      - scripts/mipad2_verify_daily_bundle.py
+      - .github/workflows/mipad2-72-release-config.yml
+  push:
+    branches: [codex/mipad2-7.2-integrated]
+    paths:
+      - arch/x86/configs/xiaomipad2_defconfig
+      - drivers/acpi/pmic/Kconfig
+      - drivers/iio/adc/Kconfig
+      - fs/erofs/Kconfig
+      - net/netfilter/Kconfig
+      - fix_file/tests/mipad2-kernel-config-audit.sh
+      - scripts/mipad2_verify_release_modules.py
+      - scripts/mipad2_verify_daily_bundle.py
+      - .github/workflows/mipad2-72-release-config.yml
+  workflow_dispatch:
+    inputs:
+      full_build:
+        description: Also compile the combined 7.2 image and verify signatures and the PMC link
+        type: boolean
+        default: false
+      boot_test:
+        description: Test a completed combined build and pinned LPAT31 with UEFI
+        type: boolean
+        default: false
+      candidate_run:
+        description: Completed integration candidate build (required only for boot_test)
+        type: string
+      candidate_sha:
+        description: Exact integration commit from that run (required only for boot_test)
+        type: string
+      fallback_run:
+        description: Completed LPAT31 replay run
+        type: string
+        default: '46004200827'
+
+permissions:
+  contents: read
+
+jobs:
+  release-config:
+    if: github.event_name != 'workflow_dispatch' || !inputs.boot_test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Kconfig dependencies
+        shell: bash
+        run: |
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y bison flex clang llvm lld
+      - name: Resolve the distribution defconfig with LLVM
+        run: |
+          make LLVM=1 ARCH=x86_64 O="$RUNNER_TEMP/mipad2-config" xiaomipad2_defconfig
+          config="$RUNNER_TEMP/mipad2-config/.config"
+          grep -Fqx CONFIG_X86_INTEL_LPSS=y "$config"
+          grep -Fqx CONFIG_EVENT_TRACING=y "$config"
+          sh fix_file/tests/mipad2-kernel-config-audit.sh "$config" integrated-7.2
+          sed 's/^CONFIG_IIO_CHT_WC_ADC=m$/# CONFIG_IIO_CHT_WC_ADC is not set/' "$config" > "$config.no-adc"
+          if sh fix_file/tests/mipad2-kernel-config-audit.sh "$config.no-adc" integrated-7.2; then
+            echo 'Release config audit accepted a missing CHT-WC ADC' >&2
+            exit 1
+          fi
+
+  release-module-build:
+    # Run a genuine additional build when changing the release profile, not
+    # when simply requesting a fast resolved-config audit by hand.
+    if: github.event_name != 'workflow_dispatch' || inputs.full_build
+    needs: release-config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install LLVM and signature verification dependencies
+        shell: bash
+        run: |
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y build-essential bc bison clang cpio flex kmod libelf-dev \
+            libssl-dev lld llvm openssl dwarves perl zstd
+      - name: Build the exact release defconfig
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=(LLVM=1 LLVM_IAS=1 ARCH=x86_64 LOCALVERSION=-release-ci "O=$RUNNER_TEMP/kernel")
+          make "${flags[@]}" xiaomipad2_defconfig
+          sh fix_file/tests/mipad2-kernel-config-audit.sh "$RUNNER_TEMP/kernel/.config" integrated-7.2
+          make -j"$(nproc)" "${flags[@]}" bzImage modules
+          make "${flags[@]}" INSTALL_MOD_STRIP=1 "INSTALL_MOD_PATH=$RUNNER_TEMP/module-root" modules_install
+          release=$(make -s "${flags[@]}" kernelrelease)
+          printf '%s\n' "$release" > "$RUNNER_TEMP/kernel-release.txt"
+      - name: Verify PMC trace is really linked in the 7.2 build
+        shell: bash
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/kernel"
+          # pmc_atom.o follows the boolean X86_INTEL_LPSS Kconfig symbol.
+          grep -Fqx CONFIG_X86_INTEL_LPSS=y "$build/.config"
+          grep -Fqx CONFIG_EVENT_TRACING=y "$build/.config"
+          image="$build/vmlinux"
+          test -s "$image"
+          llvm-readelf --symbols --wide "$image" | awk '
+            $4 == "OBJECT" && $7 != "UND" && $8 == "__tracepoint_pmc_atom_s2idle" {print; tp++}
+            $4 == "OBJECT" && $7 != "UND" && $8 == "event_pmc_atom_s2idle" {print; event++}
+            END {if (tp != 1 || event != 1) exit 1}
+          ' > "$RUNNER_TEMP/pmc-trace-link.txt"
+          cat "$RUNNER_TEMP/pmc-trace-link.txt"
+      - name: Independently verify restored roles and signed module bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/kernel"
+          release=$(cat "$RUNNER_TEMP/kernel-release.txt")
+          modules="$RUNNER_TEMP/module-root/lib/modules/$release"
+          python3 scripts/mipad2_verify_release_modules.py \
+            "$modules" "$build/certs/signing_key.x509" "$release" | tee "$RUNNER_TEMP/module-verification.json"
+          rm -f -- "$modules/build" "$modules/source"
+          mkdir -p artifacts
+          install -m0644 "$RUNNER_TEMP/pmc-trace-link.txt" artifacts/pmc-trace-link.txt
+          install -m0644 "$build/arch/x86/boot/bzImage" artifacts/bzImage
+          install -m0644 "$build/.config" artifacts/config
+          install -m0644 "$build/certs/signing_key.x509" artifacts/module-signing-public.x509
+          install -m0644 "$RUNNER_TEMP/kernel-release.txt" artifacts/kernelrelease.txt
+          install -m0644 "$RUNNER_TEMP/module-verification.json" artifacts/module-verification.json
+          tar --zstd -cf artifacts/modules.tar.zst -C "$RUNNER_TEMP/module-root" "lib/modules/$release"
+          git rev-parse HEAD > artifacts/source-commit.txt
+          (cd artifacts; sha256sum bzImage config module-signing-public.x509 \
+            kernelrelease.txt module-verification.json modules.tar.zst pmc-trace-link.txt source-commit.txt > SHA256SUMS)
+      - name: Upload build and signature evidence (no signing key)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mipad2-72-release-qualification
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+  uefi-one-shot:
+    if: github.event_name == 'workflow_dispatch' && inputs.boot_test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify both completed build records
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          FALLBACK_RUN: ${{ inputs.fallback_run }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]{0,15}$ && "$FALLBACK_RUN" =~ ^[1-9][0-9]{0,15}$ ]]
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" | jq -e --arg sha "$CANDIDATE_SHA" --arg branch "$GITHUB_REF_NAME" '
+            .head_sha == $sha and .head_branch == $branch and
+            .path == ".github/workflows/mipad2-72-release-config.yml" and
+            .status == "completed" and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FALLBACK_RUN" | jq -e '
+            .head_branch == "codex/mipad2-72-lpat31-replay" and
+            .path == ".github/workflows/mipad2-72-daily.yml" and
+            .status == "completed" and .conclusion == "success"'
+      - name: Download exact combined build
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+          name: mipad2-72-release-qualification
+          path: ${{ runner.temp }}/combined-input
+      - name: Download exact LPAT31 fallback
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.fallback_run }}
+          name: mipad2-72-lpat31-3f4956789e34da213332510246d565920a23578c
+          path: ${{ runner.temp }}/lpat31-input
+      - name: Install UEFI and QEMU fixture dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y --no-install-recommends \
+            qemu-system-x86 ovmf grub-efi-amd64-bin grub-common mtools dosfstools gdisk cpio busybox-static kmod openssl zstd
+      - name: Boot exact candidate once, then boot LPAT31
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/uefi-proof"
+          bash fix_file/tests/mipad2-release-uefi-qemu.sh \
+            "$RUNNER_TEMP/combined-input" "$RUNNER_TEMP/lpat31-input" "$RUNNER_TEMP/uefi-proof" "$CANDIDATE_SHA"
+      - name: Publish serial logs and the boot receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mipad2-72-uefi-one-shot-receipt
+          path: |
+            ${{ runner.temp }}/uefi-proof/*.log
+            ${{ runner.temp }}/uefi-proof/*.env
+            ${{ runner.temp }}/uefi-proof/*.txt
+            ${{ runner.temp }}/uefi-proof/module-verification.json
+            ${{ runner.temp }}/uefi-proof/exit-status
+          if-no-files-found: warn
+          retention-days: 30
