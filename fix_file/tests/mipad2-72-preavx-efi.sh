@@ -30,7 +30,7 @@ if "$bb" grep -Eq '(^|[[:space:]])(avx|avx2|bmi1|bmi2)([[:space:]]|$)' /proc/cpu
 fi
 "$bb" mount -t devtmpfs devtmpfs /dev
 "$bb" losetup /dev/loop0 /root.btrfs
-"$bb" mount -t btrfs -o ro,nologreplay /dev/loop0 /mnt
+"$bb" mount -t btrfs -o ro,rescue=nologreplay /dev/loop0 /mnt
 read -r marker < /mnt/marker
 test "$marker" = mipad2-preavx-btrfs
 printf 'MIPAD2_PREAVX_EFI_BTRFS_OK %s\n' "$("$bb" uname -r)"
