@@ -1,6 +1,6 @@
 #!/bin/sh
-# Mi Pad 2 hardware smoke checks; read-only unless
-# MIPAD2_ACTIVE_CAMERA_TEST=1 is explicitly set.
+# Mi Pad 2 hardware smoke checks. Camera enumeration uses sysfs and
+# stat only unless a live query or active stream is explicitly opted in.
 # Device numbers and I2C bus numbers are intentionally discovered at runtime.
 set -u
 
@@ -391,7 +391,11 @@ for link in /sys/class/video4linux/v4l-subdev*; do
     [ -e "$link" ] || continue
     name=$(cat "$link/name" 2>/dev/null || true)
     case "$name" in
-        *OV5693*|*ov5693*) ov5693_node=/dev/${link##*/}; break ;;
+        *OV5693*|*ov5693*)
+            [ -c "/dev/${link##*/}" ] || continue
+            ov5693_node=/dev/${link##*/}
+            break
+            ;;
     esac
 done
 if [ -n "$ov5693_node" ]; then
@@ -539,6 +543,7 @@ for link in /sys/class/video4linux/v4l-subdev*; do
     name=$(cat "$link/name" 2>/dev/null || true)
     case "$name" in
         *T4KA3*|*t4ka3*)
+            [ -c "/dev/${link##*/}" ] || continue
             t4ka3_node=/dev/${link##*/}
             break
             ;;
@@ -571,47 +576,78 @@ for link in /sys/class/video4linux/v4l-subdev*; do
     name=$(cat "$link/name" 2>/dev/null || true)
     case "$name" in
         *dw9761*|*dw9719*)
+            [ -c "/dev/${link##*/}" ] || continue
             vcm_node=/dev/${link##*/}
             break
             ;;
     esac
 done
-if [ -n "$vcm_node" ] && command -v v4l2-ctl >/dev/null 2>&1 &&
-   v4l2-ctl -d "$vcm_node" --list-ctrls 2>/dev/null | grep -q focus_absolute; then
-    printf 'OK   DW9761 focus control %s\n' "$vcm_node"
+if [ -n "$vcm_node" ]; then
+    printf 'OK   DW9761/DW9719 subdev %s (node only)\n' "$vcm_node"
 else
-    miss 'DW9761 V4L2_CID_FOCUS_ABSOLUTE'
+    miss 'DW9761/DW9719 V4L2 subdev'
 fi
 
-if [ -n "$media_node" ] && command -v media-ctl >/dev/null 2>&1; then
-    graph=$(media-ctl -d "$media_node" -p 2>/dev/null || true)
-    if printf '%s\n' "$graph" | grep -qi 't4ka3'; then
+# BEGIN MIPAD2_CAMERA_DETAILS
+mipad2_camera_details() {
+    # Opening even a read-only control fd can resume the lens actuator.
+    if [ "${MIPAD2_QUERY_CAMERA_CONTROLS:-0}" != 1 ] &&
+       [ "${MIPAD2_ACTIVE_CAMERA_TEST:-0}" != 1 ]; then
+        optional 'camera nodes only; live media/control queries are opt-in'
+        return
+    fi
+
+    if command -v v4l2-ctl >/dev/null 2>&1; then
+        if [ -n "$vcm_node" ] &&
+           controls=$(timeout 10 v4l2-ctl -d "$vcm_node" --list-ctrls 2>/dev/null) &&
+           printf '%s\n' "$controls" | grep -q '^[[:space:]]*focus_absolute[[:space:]]'; then
+            printf 'OK   DW9761/DW9719 focus control %s\n' "$vcm_node"
+        else
+            miss 'DW9761/DW9719 V4L2_CID_FOCUS_ABSOLUTE'
+        fi
+        if [ -n "$t4ka3_node" ] &&
+           controls=$(timeout 10 v4l2-ctl -d "$t4ka3_node" --list-ctrls 2>/dev/null) &&
+           [ -n "$controls" ]; then
+            printf 'OK   T4KA3 controls\n'
+            if printf '%s\n' "$controls" | grep -Eq 'camera_sensor_rotation.*value=270([[:space:]]|$)'; then
+                printf 'OK   T4KA3 rotation metadata 270 degrees\n'
+            else
+                miss 'T4KA3 rotation metadata'
+            fi
+        else
+            miss 'T4KA3 controls unavailable'
+        fi
+    else
+        miss 'v4l2-ctl required for opted-in camera controls'
+    fi
+
+    if [ -n "$media_node" ] && command -v media-ctl >/dev/null 2>&1 &&
+       graph=$(timeout 10 media-ctl -d "$media_node" -p 2>/dev/null) &&
+       printf '%s\n' "$graph" | grep -qi 't4ka3'; then
         printf 'OK   media graph contains T4KA3\n'
     else
-        miss 'T4KA3 in media graph'
+        miss 'T4KA3 media graph unavailable'
     fi
-fi
+}
 
-if [ -n "$t4ka3_node" ] && command -v v4l2-ctl >/dev/null 2>&1; then
-    controls=$(v4l2-ctl -d "$t4ka3_node" --list-ctrls 2>/dev/null || true)
-    if [ -n "$controls" ]; then
-        printf 'OK   T4KA3 controls\n'
-    else
-        miss "T4KA3 controls on $t4ka3_node"
+mipad2_camera_streams() (
+    [ "${MIPAD2_ACTIVE_CAMERA_TEST:-0}" = 1 ] || exit 0
+    if [ -z "$video_node" ] || ! command -v v4l2-ctl >/dev/null 2>&1; then
+        miss 'video node and v4l2-ctl required for opted-in camera streams'
+        exit 1
     fi
-    if printf '%s\n' "$controls" | grep -q 'camera_sensor_rotation.*value=270'; then
-        printf 'OK   T4KA3 rotation metadata 270 degrees\n'
-    else
-        miss 'T4KA3 rotation metadata'
-    fi
-fi
-
-if [ "${MIPAD2_ACTIVE_CAMERA_TEST:-0}" = 1 ] && [ -n "$video_node" ] &&
-   command -v v4l2-ctl >/dev/null 2>&1; then
+    umask 077
+    work=$(mktemp -d "${TMPDIR:-/tmp}/mipad2-smoke.XXXXXXXX") || {
+        miss 'private camera stream scratch directory'
+        exit 1
+    }
+    trap 'rm -f -- "$work/input-0.raw" "$work/input-1.raw"; rmdir -- "$work"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    fail=0
     for input in 0 1; do
-        output="/tmp/mipad2-camera-input-$input.raw"
-        rm -f "$output"
-        if v4l2-ctl -d "$video_node" --set-input="$input" >/dev/null 2>&1 &&
+        output="$work/input-$input.raw"
+        if timeout 10 v4l2-ctl -d "$video_node" --set-input="$input" >/dev/null 2>&1 &&
            timeout 20 v4l2-ctl -d "$video_node" --stream-mmap=4 \
                --stream-count=3 --stream-to="$output" >/dev/null 2>&1 &&
            [ -s "$output" ]; then
@@ -619,9 +655,13 @@ if [ "${MIPAD2_ACTIVE_CAMERA_TEST:-0}" = 1 ] && [ -n "$video_node" ] &&
         else
             miss "camera input $input stream"
         fi
-        rm -f "$output"
     done
-fi
+    exit "$fail"
+)
+# END MIPAD2_CAMERA_DETAILS
+
+mipad2_camera_details
+mipad2_camera_streams || fail=1
 
 if dmesg >/dev/null 2>&1; then
     bad_log=$(dmesg | grep -Ei \
