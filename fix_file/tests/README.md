@@ -117,7 +117,19 @@ sudo sh fix_file/tests/mipad2-hardware-smoke.sh
 
 “脚本找到设备”只表示枚举/接口层符合当前预期，不等于功能已经完成长时间稳定性验证。例如 ALSA 声卡存在并不能代替实际扬声器/麦克风测试，IIO 设备存在也不能代替传感器数据方向/精度测试。
 
-### 主动摄像头 smoke test
+### 摄像头枚举、实时查询与主动测试
+
+默认（包括启动时的 systemd 审计）只看 camera sysfs 和字符设备是否存在，
+不打开相机节点、不调用 media-ctl 或 v4l2-ctl。打开 DW9761/DW9719
+子设备本身会通过驱动唤醒对焦马达，不能把列出控件等同于被动枚举。
+默认的设备存在结果不代表对焦、旋转元数据或画面已验证。
+
+需要查询媒体拓扑和控件而不采集时，显式运行：
+
+~~~bash
+sudo MIPAD2_QUERY_CAMERA_CONTROLS=1 \
+    sh fix_file/tests/mipad2-hardware-smoke.sh
+~~~
 
 `mipad2-hardware-smoke.sh` 默认不会开始摄像头采集。只有显式设置：
 
@@ -126,7 +138,7 @@ sudo MIPAD2_ACTIVE_CAMERA_TEST=1 \
     sh fix_file/tests/mipad2-hardware-smoke.sh
 ```
 
-脚本才会对 AtomISP video node 的 input 0/1 做主动 stream 测试。
+脚本才会在上述控制查询之外，对 AtomISP video node 的 input 0/1 做主动 stream 测试。样本只写入权限 0700 的独立临时目录，退出时移除。
 
 这一步可能触发当前仍在开发中的 AtomISP 问题，因此不建议把该环境变量长期写进自动开机任务。
 
