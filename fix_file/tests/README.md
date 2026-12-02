@@ -339,3 +339,38 @@ The report rejects mismatched capture IDs, overwritten buffers, incomplete
 entry/exit transitions and invalid RTC/residency records. Contrasted bits
 are set in every observed attempt of one class and none of the other; they
 are leads, not evidence that a device caused or entered S0i3.
+
+## Optional PM1 capture for RTC attribution
+
+The ordinary suspend test remains strict and still checks the ACPI RTC dispatch
+counter. When that counter disagrees with a timed wake, collect an independent
+diagnostic on the Mi Pad 2 7.2.15 kernel:
+
+```sh
+sudo bash fix_file/tests/mipad2-rtc-pm1-capture.sh /var/tmp/mipad2-rtc-pm1-1 12
+sudo python3 -B fix_file/tests/mipad2-rtc-pm1-report.py /var/tmp/mipad2-rtc-pm1-1
+```
+
+The first command requests a real RTC-driven suspend through the existing
+script. It does not override sleep inhibitors or change PM debug settings.
+It requires tracefs, function-argument kretprobes, and an unused output path.
+The files are private to root. It creates only a private trace instance
+and removes just its own probes. Save traces privately and publish only
+the scalar report; the raw trace includes kernel paths and task metadata.
+
+A nonzero ordinary test result can still have a complete diagnostic capture.
+The report separately checks the PM1 status/enable reads in the final ACPI
+wake decision before no-IRQ resume, IRQ 9, the unchanged virtual PME child,
+and the exact programmed RTC timer, including its callback after resume began.
+The original gate, post-resume RTC dispatch count, and S0i3 threshold are
+reported separately. A zero S0i3 result is still a power-residency failure.
+
+On the physical R34, one cycle had PM1 status 0x0401 and enable 0x0520 at the
+wake decision: RTC was the only enabled fixed condition. After resume started,
+the SCI handler read the status and then observed enable 0x0120, with
+`rtc_wake_off` captured between those reads. The dispatch count stayed zero
+although RTC woke the system and the exact timer fired. In a different R34
+cycle, and also on LPAT31, PM1 confirmed RTC wake with zero S0i3 residency.
+This separates observed wake from low-power residency; it does not fix or
+identify the cause of intermittent zero residency. See the
+[physical evidence on PR #112](https://github.com/E7G/linux_latte/pull/112).
