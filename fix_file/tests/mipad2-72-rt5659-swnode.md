@@ -22,3 +22,17 @@ identity/attach/cleanup functions; it covers normal teardown, an
 existing or replaced node, missing firmware/client, and failures at each
 ownership step. It does not prove physical audio playback or headset
 detection. This change does not forcibly unbind an already-probed codec.
+
+## Real-board R33 regression: clients without an ACPI companion
+
+A physical R33 one-shot reached kernel board enumeration, then stopped
+in `acpi_device_hid()` from `cht_rt5659_match_codec()` before userspace.
+EFI pstore identified a NULL companion; GRUB had consumed the one-shot
+and the next boot returned to the saved LPAT31 default.
+
+The lookup walks the full I2C bus, where board-created clients need not
+have ACPI companions. Reject them before calling the ACPI matching API
+in the shared RT5659 lookup and in the adjacent TXN27520 lookup. Neither
+identity, namespace preference, wiring nor audio routing changes. The
+host test now rejects NULL in its mock ACPI API and scans a non-ACPI
+client before the real codec; removal of the guard fails the fixture.

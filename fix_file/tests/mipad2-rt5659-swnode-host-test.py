@@ -13,7 +13,8 @@ resolver = (root / "include/linux/platform_data/x86/cht-rt5659.h").read_text()
 resolver = "\n".join(line for line in resolver.splitlines() if not line.startswith("#include"))
 source = (root / "drivers/platform/x86/x86-android-tablets/other.c").read_text()
 functions = []
-for name in ("xiaomi_mipad2_remove_rt5659_node",
+for name in ("match_mipad2_bq27520_client",
+             "xiaomi_mipad2_remove_rt5659_node",
              "xiaomi_mipad2_init_rt5659"):
     matches = re.findall(rf"^static [^\n]+ {name}\([^{{}};]*?^\{{\n.*?^\}}",
                          source, re.M | re.S)
@@ -55,6 +56,8 @@ static const int preferred, other_handle, i2c_bus_type;
 static struct acpi_device realtek = { "10EC5659", &preferred };
 static struct acpi_device alternate = { "10EC5659", &other_handle };
 static struct acpi_device lookalike = { "10EC56590", &preferred };
+static struct acpi_device gauge = { "TXN27520", &other_handle };
+static struct device plain_i2c = { .i2c = true, .registered = true };
 static struct device codec, other_codec, board;
 static bool hide_codec, show_alternate, have_path;
 static unsigned int added, removed, warnings;
@@ -74,8 +77,9 @@ static bool i2c_verify_client(struct device *dev)
 
 static bool acpi_dev_hid_uid_match(struct acpi_device *acpi, const char *hid, const char *uid)
 {
-    assert(!uid);
-    return acpi && !strcmp(acpi->hid, hid);
+    /* Real acpi_dev_hid_uid_match() requires an ACPI device. */
+    assert(acpi && !uid);
+    return !strcmp(acpi->hid, hid);
 }
 
 static int acpi_get_handle(void *parent, const char *path, acpi_handle *handle)
@@ -92,8 +96,10 @@ static int bus_for_each_dev(const int *bus, const void *start, void *data,
 {
     int ret = 0;
     assert(bus == &i2c_bus_type && !start);
+    ret = match(&plain_i2c, data);
+    assert(!ret && !plain_i2c.refs);
     if (show_alternate)
-        ret = match(&other_codec, data); /* Deliberately visited first. */
+        ret = match(&other_codec, data); /* Deliberately visited before the codec. */
     return ret || hide_codec ? ret : match(&codec, data);
 }
 
@@ -232,6 +238,12 @@ static void check_resolver(void)
 int main(void)
 {
     check_resolver();
+    assert(!match_mipad2_bq27520_client(&plain_i2c, NULL));
+    assert(!match_mipad2_bq27520_client(&codec, NULL));
+    codec.acpi = &gauge;
+    assert(match_mipad2_bq27520_client(&codec, NULL));
+    codec.i2c = false;
+    assert(!match_mipad2_bq27520_client(&codec, NULL));
 
     setup();
     xiaomi_mipad2_init_rt5659(&board);
@@ -281,7 +293,7 @@ int main(void)
     xiaomi_mipad2_init_rt5659(&board);
     assert(!added && !removed && !codec.refs && warnings == 1);
 
-    puts("PASS: RT5659 ACPI identity, owned attachment, teardown and error paths");
+    puts("PASS: RT5659/BQ27520 skip non-ACPI I2C clients; codec identity and node ownership");
     return 0;
 }
 """
