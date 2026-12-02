@@ -12,6 +12,7 @@
 #include <linux/dmi.h>
 #include <linux/init.h>
 #include <linux/io.h>
+#include <linux/moduleparam.h>
 #include <linux/platform_data/x86/clk-pmc-atom.h>
 #include <linux/platform_data/x86/pmc_atom.h>
 #include <linux/platform_data/x86/simatic-ipc.h>
@@ -50,11 +51,21 @@ struct pmc_dev {
 #ifdef CONFIG_DEBUG_FS
 	struct dentry *dbgfs_dir;
 #endif /* CONFIG_DEBUG_FS */
+#if defined(CONFIG_DEBUG_FS) && defined(CONFIG_SUSPEND)
+	bool mipad2_pss_probe_allowed;
+#endif
 	bool init;
 };
 
 static struct pmc_dev pmc_device;
 static u32 acpi_base_addr;
+
+#if defined(CONFIG_DEBUG_FS) && defined(CONFIG_SUSPEND)
+static bool mipad2_pss_read_probe;
+module_param(mipad2_pss_read_probe, bool, 0600);
+MODULE_PARM_DESC(mipad2_pss_read_probe,
+		 "Mi Pad 2 diagnostic: read PMC PSS once during s2idle without a trace event");
+#endif
 
 static const struct pmc_clk byt_clks[] = {
 	{
@@ -207,6 +218,15 @@ static const struct pmc_data cht_data = {
 	.map = &cht_reg_map,
 	.clks = cht_clks,
 };
+
+#if defined(CONFIG_DEBUG_FS) && defined(CONFIG_SUSPEND)
+static bool pmc_mipad2_pss_probe_supported(const struct pmc_reg_map *map)
+{
+	return map == &cht_reg_map &&
+	       dmi_match(DMI_SYS_VENDOR, "Xiaomi Inc") &&
+	       dmi_match(DMI_PRODUCT_NAME, "Mipad2");
+}
+#endif
 
 static inline u32 pmc_reg_read(struct pmc_dev *pmc, int reg_offset)
 {
@@ -520,9 +540,20 @@ static void pmc_s2idle_check(void)
 		pr_err("clock %d is ON prior to freeze (ctl 0x%08x)\n", i, ctl);
 	}
 
-	if (trace_pmc_atom_s2idle_enabled())
+	if (trace_pmc_atom_s2idle_enabled()) {
 		trace_pmc_atom_s2idle(func_dis, func_dis_2, d3_sts_0, d3_sts_1,
 				     pmc_reg_read(pmc, PMC_PSS), forced_clks);
+		return;
+	}
+
+#ifdef CONFIG_DEBUG_FS
+	/*
+	 * Isolate the extra MMIO read from the tracepoint. The default path
+	 * adds no register access; an enabled trace still reads PSS only once.
+	 */
+	if (pmc->mipad2_pss_probe_allowed && READ_ONCE(mipad2_pss_read_probe))
+		pmc_reg_read(pmc, PMC_PSS);
+#endif
 }
 
 static struct acpi_s2idle_dev_ops pmc_s2idle_ops = {
@@ -562,6 +593,9 @@ static int pmc_setup_dev(struct pci_dev *pdev, const struct pci_device_id *ent)
 	}
 
 	pmc->map = map;
+#if defined(CONFIG_DEBUG_FS) && defined(CONFIG_SUSPEND)
+	pmc->mipad2_pss_probe_allowed = pmc_mipad2_pss_probe_supported(map);
+#endif
 
 	/* PMC hardware registers setup */
 	pmc_hw_reg_setup(pmc);
