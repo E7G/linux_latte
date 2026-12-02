@@ -4,9 +4,21 @@ on:
   push:
     branches:
       - cachyos-mipad2
+      - codex/mipad2-7.2-integrated
+    paths:
+      - 'sound/soc/codecs/tfa98xx-xiaomi/**'
+      - 'sound/soc/intel/boards/cht_bsw_rt5659.c'
+      - 'fix_file/tests/mipad2-tfa-*-test.py'
+      - '.github/workflows/mipad2-tfa-dsp-check.yml'
   pull_request:
     branches:
       - cachyos-mipad2
+      - codex/mipad2-7.2-integrated
+    paths:
+      - 'sound/soc/codecs/tfa98xx-xiaomi/**'
+      - 'sound/soc/intel/boards/cht_bsw_rt5659.c'
+      - 'fix_file/tests/mipad2-tfa-*-test.py'
+      - '.github/workflows/mipad2-tfa-dsp-check.yml'
   workflow_dispatch:
 
 jobs:
@@ -28,11 +40,23 @@ jobs:
         run: |
           scripts/config --disable SND_SOC_TFA989X
           scripts/config --enable SND_SOC_TFA98XX_XIAOMI
+          scripts/config --disable SND_SOC_TFA98XX_DEBUG
           make olddefconfig
           grep -q '^CONFIG_SND_SOC_TFA98XX_XIAOMI=y' .config
           grep -q '^# CONFIG_SND_SOC_TFA989X is not set' .config
-      - name: Check TFA DSP lifecycle/error paths
-        run: python3 fix_file/tests/mipad2-tfa-dsp-source-test.py
+      - name: Check the older workflow's source contracts
+        if: github.ref_name == 'cachyos-mipad2' || github.base_ref == 'cachyos-mipad2'
+        run: python3 -B fix_file/tests/mipad2-tfa-dsp-source-test.py
+
+      - name: Exercise actual 7.2 deferred probe and DSP policies with bus stubs
+        if: github.ref_name != 'cachyos-mipad2' && github.base_ref != 'cachyos-mipad2'
+        env:
+          CC: gcc
+        run: |
+          python3 -B fix_file/tests/mipad2-tfa-calibration-policy-test.py
+          python3 -B fix_file/tests/mipad2-tfa-probe-topology-test.py
+          python3 -OB fix_file/tests/mipad2-tfa-calibration-policy-test.py
+          python3 -OB fix_file/tests/mipad2-tfa-probe-topology-test.py
       - name: Compile Xiaomi TFA9890 DSP stack
         run: |
           make -j"$(nproc)" W=1 \

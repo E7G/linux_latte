@@ -201,3 +201,19 @@ slot width, staged volume steps and rollback. The worker fixture
 checks that 20 repeat monitor/worker calls do not read or repower
 an uncalibrated device and that a later valid route can start again.
 These tests do not claim physical DSP timing or live-switch sound.
+
+## Readiness evidence from a deferred probe
+
+In the optional factory build, a successful component probe reports
+`deferred speaker calibration status: N` once per amplifier while
+`defer_dsp_start` is enabled. It uses the same stored-flags validator as
+playback, through the owning uncached regmap, under the DSP lifecycle lock.
+No clocks, firmware, MTP or speaker output are programmed by this check. A
+failed status does not break discovery or let an ineligible amplifier start.
+
+A safe deferred one-shot should match distinct left and right I2C devices,
+confirm the DSP remains deferred, and require status 0 for **both** before
+even considering a zero-PCM run. Status 0 proves the flags are visible, not
+that the calibration values, firmware, sound or suspend behavior are valid.
+Do not provision missing flags. The stock backend and boot defaults remain
+unchanged; no factory playback evidence is implied by these host tests.

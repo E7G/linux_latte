@@ -830,7 +830,7 @@ int tfa98xx_is_pwdn(struct tfa98xx *tfa98xx)
  * a new measurement or copy calibration data to MTP. Both flags are
  * required: EX alone does not select the stored-calibration path.
  */
-static int tfa98xx_require_calibration(struct tfa98xx *tfa98xx)
+int tfa98xx_dsp_calibration_status(struct tfa98xx *tfa98xx)
 {
 	const unsigned int required = TFA98XX_MTP_MTPOTC | TFA98XX_MTP_MTPEX;
 	unsigned int status, mtp;
@@ -845,13 +845,20 @@ static int tfa98xx_require_calibration(struct tfa98xx *tfa98xx)
 	ret = regmap_read(tfa98xx->regmap, TFA98XX_MTP, &mtp);
 	if (ret)
 		return ret;
-	if ((mtp & required) != required || mtp == U16_MAX) {
-		dev_err_ratelimited(&tfa98xx->i2c->dev,
-				    "stored speaker calibration unavailable\n");
+	if ((mtp & required) != required || mtp == U16_MAX)
 		return -ENODATA;
-	}
 
 	return 0;
+}
+
+static int tfa98xx_require_calibration(struct tfa98xx *tfa98xx)
+{
+	int ret = tfa98xx_dsp_calibration_status(tfa98xx);
+
+	if (ret == -ENODATA)
+		dev_err_ratelimited(&tfa98xx->i2c->dev,
+				    "stored speaker calibration unavailable\n");
+	return ret;
 }
 
 int tfa98xx_is_amp_running(struct tfa98xx *tfa98xx)

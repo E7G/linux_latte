@@ -43,6 +43,7 @@ enum Tfa98xx_AgcGainInsert {
 #define FEATURE1_DRC                0x200
 
 
+int tfa98xx_dsp_calibration_status(struct tfa98xx *tfa98xx);
 int tfa98xx_dsp_start(struct tfa98xx *tfa98xx, int profile, int vstep);
 int tfa98xx_dsp_stop(struct tfa98xx *tfa98xx);
 int tfa98xx_get_volume(struct tfa98xx *tfa98xx, s64 *pVoldB);
