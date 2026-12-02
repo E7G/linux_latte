@@ -35,6 +35,7 @@ on:
       - 'fix_file/tests/mipad2-passive-camera-audit-test.py'
       - 'fix_file/tests/mipad2-ov5693-otp-parser-test.py'
       - 'fix_file/tests/mipad2-ov5693-otp-io-test.py'
+      - 'fix_file/tests/mipad2-ov5693-first-probe-host-test.py'
       - 'fix_file/tests/mipad2-t4ka3-start-host-test.py'
       - 'fix_file/tests/mipad2-dw9719-ramp-host-test.py'
       - 'fix_file/tests/mipad2-t4ka3-reset-pulse-host-test.py'
@@ -117,6 +118,10 @@ jobs:
         run: |
           sh -n fix_file/tests/mipad2-hardware-smoke.sh
           python3 -B fix_file/tests/mipad2-passive-camera-audit-test.py
+      - name: Verify Mi Pad 2 OV5693 power timing and bounded chip-ID retry
+        run: |
+          CC=gcc python3 -B fix_file/tests/mipad2-ov5693-first-probe-host-test.py
+          CC="clang -fsanitize-trap=undefined" python3 -OB fix_file/tests/mipad2-ov5693-first-probe-host-test.py
       - name: Exercise OV5693 OTP faults through the production CCI register accessors
         run: |
           CC=gcc python3 -B fix_file/tests/mipad2-ov5693-otp-io-test.py

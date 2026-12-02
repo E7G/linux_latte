@@ -1138,10 +1138,18 @@ static int ov5693_sensor_powerup(struct ov5693_device *ov5693)
 		goto fail_power;
 	}
 
+	/* Allow the Mi Pad 2's DOVDD to settle before releasing PWDN. */
+	if (ov5693->mipad2)
+		usleep_range(10000, 11000);
+
 	gpiod_set_value_cansleep(ov5693->powerdown, 0);
 	gpiod_set_value_cansleep(ov5693->reset, 0);
 
-	usleep_range(5000, 7500);
+	/* The factory MiCAM driver waits 30 ms before the first CCI access. */
+	if (ov5693->mipad2)
+		usleep_range(30000, 31000);
+	else
+		usleep_range(5000, 7500);
 
 	return 0;
 
@@ -1194,6 +1202,11 @@ static int ov5693_detect(struct ov5693_device *ov5693)
 	u64 id;
 
 	ret = cci_read(ov5693->regmap, OV5693_REG_CHIP_ID, &id, NULL);
+	if (ov5693->mipad2 && ret == -EREMOTEIO) {
+		/* Retry one transient CCI failure without toggling the rails. */
+		usleep_range(10000, 11000);
+		ret = cci_read(ov5693->regmap, OV5693_REG_CHIP_ID, &id, NULL);
+	}
 	if (ret)
 		return ret;
 
