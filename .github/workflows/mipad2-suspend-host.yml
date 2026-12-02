@@ -6,6 +6,7 @@ on:
     paths:
       - 'fix_file/tests/mipad2-suspend-test.sh'
       - 'fix_file/tests/mipad2-suspend-host-test.py'
+      - 'fix_file/tests/mipad2-rtc-pm1-*'
       - 'fix_file/tests/mipad2-serial-debug-awake*.py'
       - 'fix_file/tests/mipad2-pmc-s2idle-report*.py'
       - '.github/workflows/mipad2-suspend-host.yml'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'fix_file/tests/mipad2-suspend-test.sh'
       - 'fix_file/tests/mipad2-suspend-host-test.py'
+      - 'fix_file/tests/mipad2-rtc-pm1-*'
       - 'fix_file/tests/mipad2-serial-debug-awake*.py'
       - 'fix_file/tests/mipad2-pmc-s2idle-report*.py'
       - '.github/workflows/mipad2-suspend-host.yml'
@@ -35,3 +37,6 @@ jobs:
           python3 -B fix_file/tests/mipad2-suspend-host-test.py
           python3 -B fix_file/tests/mipad2-serial-debug-awake-host-test.py
           python3 -B fix_file/tests/mipad2-pmc-s2idle-report-test.py
+          bash -n fix_file/tests/mipad2-rtc-pm1-capture.sh
+          python3 -B fix_file/tests/mipad2-rtc-pm1-report-test.py
+          python3 -OB fix_file/tests/mipad2-rtc-pm1-report-test.py
