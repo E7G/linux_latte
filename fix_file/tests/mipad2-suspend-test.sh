@@ -21,7 +21,7 @@ if [ "$(id -u)" -ne 0 ]; then
     exec sudo /bin/sh "$0" "$@"
 fi
 
-for tool in rtcwake systemctl busctl python3 journalctl flock; do
+for tool in rtcwake busctl python3 journalctl flock; do
     command -v "$tool" >/dev/null 2>&1 || fail_run "$tool is required"
 done
 [ "$(cat /sys/class/dmi/id/sys_vendor)" = 'Xiaomi Inc' ] &&
@@ -217,7 +217,12 @@ check_no_sleep_inhibitor || fail_run "Suspend became inhibited before the reques
 [ "$(cat "$rtc/since_epoch")" -lt "$alarm" ] ||
     fail_run "RTC alarm was replaced or elapsed before requesting suspend"
 sleep_queued=1
-systemctl --check-inhibitors=yes suspend || fail_run "Suspend request not confirmed; leaving RTC alarm intact"
+# Let logind, rather than the systemctl preflight, handle multiple sessions.
+# SD_LOGIND_ROOT_CHECK_INHIBITORS (1) honours both strong and weak locks,
+# including any acquired since ListInhibitors; do not authorize interactively.
+busctl --system --timeout=5s --allow-interactive-authorization=no call \
+    org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager SuspendWithFlags t 1 ||
+    fail_run "Suspend request not confirmed; leaving RTC alarm intact"
 
 state=pending
 tries=0
@@ -293,6 +298,7 @@ for state in S0IR S0I1 S0I2 S0I3 S0; do
     fi
 done
 printf 'INFO wake IRQ: %s; RTC fixed-event count: %s -> %s\n' "$wake_irq" "$rtc_before" "$rtc_after"
+printf 'INFO RTC clock at resume: %s; armed RTC epoch: %s\n' "$rtc_now" "$expected_alarm"
 pme_after=$(pme_irq_snapshot) || fail_run "Cannot read virtual PME interrupt counters after resume"
 printf 'INFO virtual PME child IRQ snapshot: %s -> %s\n' "$pme_before" "$pme_after"
 [ "$wake_irq" = 9 ] && [ "$rtc_now" -ge "$expected_alarm" ] &&

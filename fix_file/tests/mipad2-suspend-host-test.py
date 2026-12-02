@@ -42,10 +42,22 @@ def log(line):
 if cmd == "id":
     print(0)
 elif cmd == "busctl":
-    assert "ListInhibitors" in args
+    manager = ["org.freedesktop.login1", "/org/freedesktop/login1",
+               "org.freedesktop.login1.Manager"]
+    if "SuspendWithFlags" in args:
+        assert args == ["--system", "--timeout=5s", "--allow-interactive-authorization=no",
+                        "call", *manager, "SuspendWithFlags", "t", "1"], args
+        log("request")
+        if mode in {"request-unknown", "between-list-and-request"}:
+            raise SystemExit(1)
+        raise SystemExit(0)
+    assert args == ["--system", "--timeout=5s", "--json=short",
+                    "call", *manager, "ListInhibitors"], args
     rows = [["sleep", "NetworkManager", "prepare for sleep", "delay", 0, 15]]
     if mode == "blocked" or (mode == "late-inhibitor" and (rtc / "wakealarm").read_text()):
         rows.append(["sleep:idle", "MiPad2-serial-debug", "serial debugging", "block", 0, 22])
+    if mode == "weak-inhibitor" or (mode == "late-weak-inhibitor" and (rtc / "wakealarm").read_text()):
+        rows.append(["sleep", "MiPad2-serial-debug", "serial debugging", "block-weak", 0, 22])
     if mode == "bad-inhibitors":
         rows.append(["sleep", "broken"])
     if mode == "replaced-before-request" and (rtc / "wakealarm").read_text():
@@ -63,10 +75,8 @@ elif cmd == "rtcwake":
     else:
         raise RuntimeError(f"unsupported RTC invocation: {args}")
 elif cmd == "systemctl":
-    assert args == ["--check-inhibitors=yes", "suspend"]
-    log("request")
-    if mode == "request-unknown":
-        raise SystemExit(1)
+    log("unexpected-systemctl-request")
+    raise RuntimeError("Test must use logind directly and keep inhibitor enforcement")
 elif cmd == "journalctl":
     if "--show-cursor" in args:
         print("Previous kernel data\n-- cursor: KERNEL_CURSOR")
@@ -267,7 +277,10 @@ if __name__ == "__main__":
         ("wrong-device", 1, [], ""),
         ("late-inhibitor", 1, ["arm", "clear"], ""),
         ("prearmed", 1, [], "555"),
+        ("weak-inhibitor", 1, [], ""),
+        ("late-weak-inhibitor", 1, ["arm", "clear"], ""),
         ("request-unknown", 1, ["arm", "request"], "108"),
+        ("between-list-and-request", 1, ["arm", "request"], "108"),
         ("missing-journal", 1, ["arm", "request"], "108"),
         ("no-entry", 1, ["arm", "request"], "108"),
         ("no-resume", 1, ["arm", "request"], "108"),
