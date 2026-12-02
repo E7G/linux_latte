@@ -62,6 +62,7 @@ typedef uint16_t u16;
 #define dev_dbg(...) ((void)0)
 #define dev_err(...) ((void)0)
 #define scnprintf snprintf
+#define READ_ONCE(x) (x)
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"CHECK failed: %s line %d\n",#x,__LINE__); exit(89); } } while (0)
 struct device { const char *name; };
 struct i2c_client { int addr; struct device dev; };
@@ -72,6 +73,7 @@ struct tfa98xx {
     struct snd_soc_component *component;
     struct i2c_client *i2c;
     bool needs_full_init;
+    int dsp_init_lock;
     unsigned int rev,subrev;
     struct { const char *name; } fw;
     int profile_count,profile_current,vstep_current,profile_ctl,vstep_ctl;
@@ -91,6 +93,17 @@ static struct snd_kcontrol_new control_copies[8][3];static int allocation_count,
 static unsigned long registered_values[2];
 static int load_error,widget_error,route_error,control_error;
 static int widget_calls,route_calls,control_calls;
+static bool defer_dsp_start;
+static int calibration_calls[2], calibration_return[2];
+static __attribute__((unused)) void mutex_lock(int *lock) { CHECK((*lock)++ == 0); }
+static __attribute__((unused)) void mutex_unlock(int *lock) { CHECK((*lock)-- == 1); }
+static __attribute__((unused)) int tfa98xx_dsp_calibration_status(struct tfa98xx *tfa)
+{
+    unsigned int side = tfa->i2c->addr == 0x37;
+    CHECK(tfa->dsp_init_lock == 1 && control_calls > 0);
+    calibration_calls[side]++;
+    return calibration_return[side];
+}
 static char graph[32][80];static size_t graph_count;
 static const char *dev_name(struct device *d) { return d->name; }
 static struct tfa98xx *snd_soc_component_get_drvdata(struct snd_soc_component *c) { return c->data; }
@@ -110,7 +123,9 @@ static int snd_soc_dapm_add_routes(struct snd_soc_dapm_context *d,const struct s
 }
 static int snd_soc_add_component_controls(struct snd_soc_component *c,const struct snd_kcontrol_new *k,unsigned int n) { CHECK(n==3);CHECK(k[0].private_value==(unsigned long)c->data->profiles);CHECK(k[1].private_value==k[0].private_value);CHECK(!strcmp(k[0].name,"Profile"));CHECK(!strcmp(k[1].name,"Master Volume"));CHECK(!strcmp(k[2].name,"Stop"));registered_values[!strcmp(c->prefix,"Right")]=k[0].private_value;control_calls++;return control_error; }
 static __attribute__((unused)) void *devm_kmemdup(struct device *d,const void *src,size_t n,int flags) { (void)d;(void)flags;if(allocation_error)return NULL;CHECK(n==sizeof(control_copies[0]));CHECK(allocation_count<8);void *dst=control_copies[allocation_count++];memcpy(dst,src,n);return dst; }
-static void reset(void) { allocation_error=allocation_count=0;registered_values[0]=registered_values[1]=0;graph_count=0;load_error=widget_error=route_error=control_error=0;widget_calls=route_calls=control_calls=0;add("Left HiFi Playback");add("Right HiFi Playback"); }
+static void reset(void) { defer_dsp_start=true;
+ calibration_calls[0]=calibration_calls[1]=calibration_return[0]=calibration_return[1]=0;
+ allocation_error=allocation_count=0;registered_values[0]=registered_values[1]=0;graph_count=0;load_error=widget_error=route_error=control_error=0;widget_calls=route_calls=control_calls=0;add("Left HiFi Playback");add("Right HiFi Playback"); }
 static void strscpy(char *d,const char *s,size_t n) { snprintf(d,n,"%s",s); }
 """
 # A helper may be unused only in the baseline before stream API migration.
@@ -126,7 +141,10 @@ int main(void) {
  struct tfa98xx a={.i2c=&left,.fw={.name="left"},.profiles=profiles,.profile_count=1},b={.i2c=&right,.fw={.name="right"},.profiles=profiles+1,.profile_count=1};
  struct snd_soc_component ca={.dev=&left.dev,.data=&a,.prefix="Left"},cb={.dev=&right.dev,.data=&b,.prefix="Right"};
  init_stream(&a,&left);init_stream(&b,&right);reset();
+ calibration_return[1]=-ENODATA;
  CHECK(tfa98xx_probe(&ca)==0);CHECK(tfa98xx_probe(&cb)==0);
+ CHECK(calibration_calls[0]==1&&calibration_calls[1]==1);
+ CHECK(a.dsp_init_lock==0&&b.dsp_init_lock==0);
  CHECK(has("Left OUT")&&has("Right OUT"));CHECK(!has("Left OUT Left")&&!has("Right OUT Right"));
  CHECK(control_calls==2&&a.needs_full_init&&b.needs_full_init);CHECK(registered_values[0]==(unsigned long)profiles&&registered_values[1]==(unsigned long)(profiles+1));CHECK(tfa98xx_controls[0].private_value==0&&tfa98xx_controls[1].private_value==0);
  reset();load_error=-ENOENT;CHECK(tfa98xx_probe(&ca)==-ENOENT);CHECK(widget_calls==0&&control_calls==0);
@@ -135,7 +153,11 @@ int main(void) {
  reset();route_error=-EIO;CHECK(tfa98xx_probe(&ca)==-EIO);CHECK(control_calls==0);
  reset();allocation_error=1;CHECK(tfa98xx_probe(&ca)==-ENOMEM);CHECK(control_calls==0);
  reset();control_error=-ENOMEM;CHECK(tfa98xx_probe(&ca)==-ENOMEM);CHECK(control_calls==1);
- puts("actual-probe ABI and six error paths passed");return 0;
+ CHECK(calibration_calls[0]==0&&calibration_calls[1]==0);
+ reset();defer_dsp_start=false;
+ CHECK(tfa98xx_probe(&ca)==0);CHECK(tfa98xx_probe(&cb)==0);
+ CHECK(calibration_calls[0]==0&&calibration_calls[1]==0);
+ puts("actual-probe ABI, deferred reads and six error paths passed");return 0;
 }
 """
 code=shim+'\n'+controls+'\n'+'\n'.join(widgets)+'\n'+probe+'\n'+init+main

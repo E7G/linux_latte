@@ -58,7 +58,7 @@ typedef uint16_t u16;
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 
 struct device { int unused; };
-struct regmap { unsigned int status, mtp, shadow, error_reg; int error; };
+struct regmap { unsigned int status, mtp, shadow, error_reg, reads; int error; };
 struct i2c_client { struct device dev; };
 struct profile { int vsteps; };
 struct tfa98xx {
@@ -83,6 +83,7 @@ static int i2c_master_send(struct i2c_client *i2c, const u8 *bytes, u8 count)
 { (void)i2c; (void)bytes; sends++; return count; }
 static int regmap_read(struct regmap *map, unsigned int reg, unsigned int *out)
 {
+    map->reads++;
     if (map->error && map->error_reg == reg)
         return map->error;
     if (reg == TFA98XX_STATUSREG)
@@ -217,7 +218,13 @@ int main(void)
               (((mtp & good) == good && mtp != U16_MAX) ? 0 : -ENODATA));
     }
     map.mtp = good;
+    map.reads = 0;
+    int sends_before = sends;
+    CHECK(tfa98xx_dsp_calibration_status(&tfa) == 0 && map.reads == 2);
+    CHECK(sends == sends_before);
     map.status = TFA98XX_STATUSREG_MTPB_MSK;
+    map.reads = 0;
+    CHECK(tfa98xx_dsp_calibration_status(&tfa) == -EBUSY && map.reads == 1);
     CHECK(tfa98xx_require_calibration(&tfa) == -EBUSY);
     map.status = TFA98XX_STATUSREG_AREFS_MSK | TFA98XX_STATUSREG_CLKS_MSK;
     CHECK(tfa98xx_dsp_system_stable(&tfa, &ready) == 0 && ready);
@@ -282,6 +289,7 @@ production = [
                                        "tfa98xx_process_patch_file", "tfa98xx_dsp_system_stable",
                                        "tfa98xx_clockgating", "tfa98xx_dsp_reset",
                                        "tfa98xx_dsp_power_up", "tfa98xx_set_configured",
+                                       "tfa98xx_dsp_calibration_status",
                                        "tfa98xx_require_calibration", "tfaRunStartDSP",
                                        "tfaRunColdStartup", "tfaRunSpeakerBoost", "tfa98xx_dsp_start")),
 ]

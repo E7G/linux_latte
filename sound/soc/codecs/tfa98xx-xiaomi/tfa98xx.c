@@ -873,6 +873,18 @@ static int tfa98xx_probe(struct snd_soc_component *component)
 	if (ret)
 		return ret;
 
+	/*
+	 * A deferred factory boot can check both speakers without starting
+	 * CoolFlux, programming MTP or exposing raw register access.
+	 * Failure is diagnostic: the existing gate still applies at start.
+	 */
+	if (READ_ONCE(defer_dsp_start)) {
+		mutex_lock(&tfa98xx->dsp_init_lock);
+		ret = tfa98xx_dsp_calibration_status(tfa98xx);
+		mutex_unlock(&tfa98xx->dsp_init_lock);
+		dev_info(component->dev, "deferred speaker calibration status: %d\n", ret);
+	}
+
 	dev_dbg(component->dev, "tfa98xx component(%s) registered",
 		dev_name(&tfa98xx->i2c->dev));
 
