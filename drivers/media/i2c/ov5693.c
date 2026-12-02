@@ -1138,11 +1138,15 @@ static int ov5693_sensor_powerup(struct ov5693_device *ov5693)
 		goto fail_power;
 	}
 
-	/* Allow the Mi Pad 2's DOVDD to settle before releasing PWDN. */
+	gpiod_set_value_cansleep(ov5693->powerdown, 0);
+
+	/*
+	 * On Mi Pad 2 the Android MiCAM driver releases the PWDNB GPIO
+	 * with DOVDD and waits before releasing XSHUTDN (reset).
+	 */
 	if (ov5693->mipad2)
 		usleep_range(10000, 11000);
 
-	gpiod_set_value_cansleep(ov5693->powerdown, 0);
 	gpiod_set_value_cansleep(ov5693->reset, 0);
 
 	/* The factory MiCAM driver waits 30 ms before the first CCI access. */

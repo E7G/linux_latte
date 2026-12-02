@@ -56,6 +56,8 @@ static void note(char c)
 static void clear(void) { used = reads = 0; events[0] = 0; }
 static void gpiod_set_value_cansleep(int gpio, int value)
 {
+    if (!gpio)
+        return; /* GPIOD is optional on non-reference firmware. */
     CHECK(gpio == 1 || gpio == 2);
     note(gpio == 1 ? (value ? 'R' : 'r') : (value ? 'P' : 'p'));
 }
@@ -100,8 +102,15 @@ int main(void)
     ids[1] = OV5693_CHIP_ID;
     CHECK(ov5693_sensor_powerup(&sensor) == 0);
     CHECK(ov5693_detect(&sensor) == 0);
-    CHECK(!strcmp(events, "RPKVAprBI") && reads == 1);
+    /* Keep reset asserted for 10 ms after PWDNB goes high. */
+    CHECK(!strcmp(events, "RPKVpArBI") && reads == 1);
     clear();
+    sensor.powerdown = 0;
+    CHECK(ov5693_sensor_powerup(&sensor) == 0);
+    CHECK(ov5693_detect(&sensor) == 0);
+    CHECK(!strcmp(events, "RKVArBI") && reads == 1);
+    clear();
+    sensor.powerdown = match.powerdown;
     sensor.mipad2 = false;
     CHECK(ov5693_sensor_powerup(&sensor) == 0);
     CHECK(ov5693_detect(&sensor) == 0);
