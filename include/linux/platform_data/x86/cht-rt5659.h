@@ -13,9 +13,14 @@ struct cht_rt5659_lookup {
 static inline int cht_rt5659_match_codec(struct device *dev, void *data)
 {
 	struct cht_rt5659_lookup *lookup = data;
+	struct acpi_device *adev;
 
-	if (!i2c_verify_client(dev) ||
-	    !acpi_dev_hid_uid_match(ACPI_COMPANION(dev), "10EC5659", NULL) ||
+	if (!i2c_verify_client(dev))
+		return 0;
+
+	/* Board-created I2C clients may have no ACPI companion. */
+	adev = ACPI_COMPANION(dev);
+	if (!adev || !acpi_dev_hid_uid_match(adev, "10EC5659", NULL) ||
 	    (lookup->handle && ACPI_HANDLE(dev) != lookup->handle))
 		return 0;
 

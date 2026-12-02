@@ -877,7 +877,7 @@ static int match_mipad2_bq27520_client(struct device *dev, const void *data)
 		return 0;
 
 	adev = ACPI_COMPANION(dev);
-	return acpi_dev_hid_uid_match(adev, "TXN27520", NULL);
+	return adev && acpi_dev_hid_uid_match(adev, "TXN27520", NULL);
 }
 
 static void xiaomi_mipad2_remove_rt5659_node(void *data)
