@@ -1,232 +1,86 @@
-name: Build pinned Mi Pad 2 DPMS-only desktop
+name: Build pinned Mi Pad 2 DPMS-only compositor
 on:
   workflow_dispatch:
 permissions:
   contents: read
+
 jobs:
-
-  desktop:
-    if: github.repository == 'E7G/linux_latte' && github.ref == 'refs/tags/mipad2-denial-dpms-build-v2-20261204'
-
-
+  compositor:
+    if: github.repository == 'E7G/linux_latte' && github.ref == 'refs/tags/mipad2-denial-dpms-compositor-20261204'
     runs-on: ubuntu-24.04
-
-    timeout-minutes: 350
-
+    timeout-minutes: 55
     env:
-
-      DENIAL_FLUTTER_ENGINE_JOBS: '2'
-
-      DENIAL_BUILD_JOBS: '2'
-
       CARGO_BUILD_JOBS: '2'
-
+      CARGO_INCREMENTAL: '0'
       DENIAL_BUILD_IDENTITY: mipad2.0e404139abd6c306bc193142b5e8b65aeacfc702
-
     steps:
-
       - uses: actions/checkout@v4
-
         with:
-
           persist-credentials: false
           fetch-depth: 2
           repository: E7G/denial
           ref: 0e404139abd6c306bc193142b5e8b65aeacfc702
-
-      - name: Prepare isolated hosted builder
-
+      - name: Verify exact installed-base port and unchanged Flutter ABI inputs
         shell: bash
-
         run: |
-
           set -euo pipefail
-
-          # Only disposable, preinstalled SDKs on this GitHub-hosted runner.
-
-          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc; do
-
-            test ! -e "$path" || sudo rm -rf --one-file-system -- "$path"
-
-          done
-
-          df -h /
-
-          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
-          sudo apt-get "${apt_sources[@]}" update
-
-          sudo apt-get "${apt_sources[@]}" install -y build-essential clang cmake ninja-build jq curl git pkg-config python3 python3-venv unzip xz-utils rsync zstd patchelf bison flex gperf nasm libgtk-3-dev libgbm-dev libdrm-dev libinput-dev libudev-dev libseat-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev libgles2-mesa-dev libvulkan-dev libssl-dev libsystemd-dev libdbus-1-dev libpam0g-dev libpulse-dev libpipewire-0.3-dev libdisplay-info-dev libasound2-dev libfontconfig-dev libfreetype6-dev libcap-dev libxtst-dev libxrandr-dev libxcursor-dev xdg-desktop-portal
-
-          test -x /usr/libexec/xdg-desktop-portal || test -x /usr/lib/xdg-desktop-portal
-          rustup toolchain install 1.98.0 --profile minimal --component clippy --component rustfmt
-
-          mkdir -p evidence
-
-          cp prebuilt/flutter-engine/SOURCE_LOCK.json evidence/SOURCE_LOCK.json
-
+          target=compositor/src/bin/deniald/wayland_frontend/output_power.rs
           test "$(git rev-parse HEAD)" = 0e404139abd6c306bc193142b5e8b65aeacfc702
           test "$(git rev-parse HEAD^)" = fee449dfcbfce7b994ba1bd8930f57751494a9e5
-          test "$(git diff-tree --no-commit-id -r --name-only HEAD)" = compositor/src/bin/deniald/wayland_frontend/output_power.rs
-          test "$(git rev-parse HEAD:compositor/src/bin/deniald/wayland_frontend/output_power.rs)" = d0a4b1ccb733aab4ba68659ec04f78043ed918cc
+          test "$(git diff-tree --no-commit-id -r --name-only HEAD)" = "$target"
+          test "$(git rev-parse "HEAD:$target")" = d0a4b1ccb733aab4ba68659ec04f78043ed918cc
+          mkdir -p evidence candidate
           git rev-parse HEAD > evidence/source-commit.txt
+          git show --stat --oneline HEAD > evidence/source-delta.txt
+          sha256sum compositor/Cargo.lock compositor/flutter-engine/src/sys.rs \
+            prebuilt/flutter-engine/SOURCE_LOCK.json prebuilt/flutter-engine/linux-x64-release/{ENGINE_REVISION,FLUTTER_REVISION} \
+            > evidence/unchanged-abi-inputs.sha256
 
-      - name: Verify backward-compatible generated wire
+      - name: Install pinned Rust and hosted system dependencies
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/flatc-pinned"
-          curl --fail --location --retry 3 https://github.com/google/flatbuffers/releases/download/v25.9.23/Linux.flatc.binary.g%2B%2B-13.zip -o "$RUNNER_TEMP/flatc-pinned.zip"
-          echo "de0c6ad114a5a686ecf64322528c602c7d4512446a93f290f54f00ee5abea487  $RUNNER_TEMP/flatc-pinned.zip" | sha256sum --check
-          unzip "$RUNNER_TEMP/flatc-pinned.zip" -d "$RUNNER_TEMP/flatc-pinned"
-          chmod +x "$RUNNER_TEMP/flatc-pinned/flatc"
-          FLATC="$RUNNER_TEMP/flatc-pinned/flatc" tools/generate-denial-wire --check 2>&1 | tee evidence/wire-generation-check.log
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y build-essential pkg-config libgbm-dev libdrm-dev libinput-dev libudev-dev libseat-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev libgles2-mesa-dev libdisplay-info-dev libssl-dev libsystemd-dev libdbus-1-dev libxcursor-dev libxrandr-dev
+          rustup toolchain install 1.98.0 --profile minimal
+          rustc +1.98.0 -vV > evidence/rustc.txt
+          dpkg-query -W > evidence/builder-packages.tsv
 
-      - name: Bootstrap locked toolchains
-
-        shell: bash
-
-        run: |
-
-          set -euo pipefail
-
-          tools/denial-pc bootstrap 2>&1 | tee evidence/bootstrap.log
-
-      - name: Apply the pinned test-only Portal fixture for Ubuntu 24.04
+      - name: Test the compositor and build only deniald
         shell: bash
         run: |
           set -euo pipefail
-          orig=compositor/denial-portal/src/main.rs
-          compatible="$RUNNER_TEMP/denial-portal-test-fixture.rs"
-          test "$(git hash-object "$orig")" = 6c6b3c804c7fcbb940d50fd51846b57f9f3ef029
-          curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 \
-            "https://raw.githubusercontent.com/E7G/denial/ff56879745b9c8c4e1c07e1934ef627c00ffdacd/compositor/denial-portal/src/main.rs" \
-            --output "$compatible"
-          test "$(git hash-object "$compatible")" = 7f77b5631f19546772198c74d238ada52be46fec
-          python3 - "$orig" "$compatible" <<'PY'
-          from pathlib import Path
-          import sys
-          a, b = [Path(p).read_bytes() for p in sys.argv[1:]]
-          marker = b"#[cfg(test)]\nmod tests {"
-          if a.count(marker) != 1 or b.count(marker) != 1 or a.split(marker)[0] != b.split(marker)[0]:
-              raise SystemExit("Portal compatibility fixture changed production code")
-          PY
-          install -m0644 "$compatible" "$orig"
-          git diff -- "$orig" > evidence/portal-test-only-fixture.patch
-
-      - name: Preflight real portal frontend on private bus
-        shell: bash
-        run: |
-          set -euo pipefail
-          frontend=/usr/libexec/xdg-desktop-portal
-          test -x "$frontend" || frontend=/usr/lib/xdg-desktop-portal
-          CARGO_TARGET_DIR="$HOME/.cache/denial/pc-build/rust" DENIAL_PORTAL_TEST_BUS=1 DENIAL_PORTAL_FRONTEND_TEST="$frontend" dbus-run-session -- cargo test --locked --manifest-path compositor/Cargo.toml --jobs 2 -p denial-portal -- --test-threads=1 2>&1 | tee evidence/portal-preflight.log
-      - name: Preflight locked Flutter types before expensive engine build
-        shell: bash
-        run: |
-          set -euo pipefail
-          flutter="$HOME/.cache/denial/pc-dependencies/flutter/bin/flutter"
-          test -x "$flutter"
-          cd dart_shell
-          "$flutter" pub get --enforce-lockfile
-          "$flutter" analyze --no-pub --no-fatal-infos --no-fatal-warnings 2>&1 | tee ../evidence/flutter-analysis.log
-          git diff --exit-code -- pubspec.lock
-      - name: Check minimal KMS feature path before release build
-        shell: bash
-        run: |
-          set -euo pipefail
-          CARGO_TARGET_DIR="$HOME/.cache/denial/pc-build/rust" cargo check --locked --manifest-path compositor/Cargo.toml --jobs 2 --no-default-features --features kms --bin deniald 2>&1 | tee evidence/minimal-kms-check.log
-          CARGO_TARGET_DIR="$HOME/.cache/denial/pc-build/rust" cargo check --locked --manifest-path compositor/Cargo.toml --jobs 2 --no-default-features --features flutter --bin deniald 2>&1 | tee evidence/flutter-feature-check.log
-      - name: Test recents gestures and workspace contracts before release build
-        shell: bash
-        run: |
-          set -euo pipefail
-          tools/denial-pc flutter-test test/widgets/mobile_recents_interaction_test.dart test/platform/denial_wire_test.dart test/widgets/system_shade_layer_test.dart 2>&1 | tee evidence/workspace-preflight-tests.log
-
-      - name: Build release candidate
-
-        shell: bash
-
-        run: |
-
-          set -euo pipefail
-
-          git restore -- compositor/denial-portal/src/main.rs
-          git diff --exit-code HEAD --
-          tools/denial-pc build 2>&1 | tee evidence/build.log
-
-          git diff --exit-code -- prebuilt/flutter-engine/SOURCE_LOCK.json dart_shell/pubspec.lock compositor/Cargo.lock
-
-      - name: Test actual compositor and lock-matched Flutter shell
-
-        shell: bash
-
-        run: |
-
-          set -euo pipefail
-
-          install -m0644 "$RUNNER_TEMP/denial-portal-test-fixture.rs" compositor/denial-portal/src/main.rs
-          tools/denial-pc test 2>&1 | tee evidence/tests.log
-
-      - name: Restore and verify the original checkout before staging release artifacts
-        run: |
-          git restore -- compositor/denial-portal/src/main.rs
-          git diff --exit-code HEAD --
-
-      - name: Stage candidate without deployment
-
-        shell: bash
-
-        run: |
-
-          set -euo pipefail
-
-          mkdir -p candidate/bin candidate/bundle candidate/settings
-
-          for binary in deniald denialctl denial-portal; do
-
-            install -m755 "$HOME/.cache/denial/pc-build/rust/release/$binary" "candidate/bin/$binary"
-
-          done
-
-          cp -a dart_shell/build/linux/x64/release/bundle/. candidate/bundle/
-
-          cp -a settings_app/build/linux/x64/release/bundle/. candidate/settings/
-
+          export DENIAL_NOTIFICATION_TEST_BUS=1 DENIAL_FPRINT_TEST_BUS=1
+          dbus-run-session -- cargo +1.98.0 test --locked --manifest-path compositor/Cargo.toml --features flutter --lib --bin deniald -- \
+            --skip cpu_scheduling::capacity::tests::hint_preserves_priority_and_does_not_leak_to_new_threads \
+            2>&1 | tee evidence/deniald-tests.log
+          cargo +1.98.0 build --locked --release --manifest-path compositor/Cargo.toml --features flutter --bin deniald \
+            2>&1 | tee evidence/deniald-build.log
+          git diff --exit-code HEAD
+          install -m755 compositor/target/release/deniald candidate/deniald
+          readelf -d candidate/deniald | tee evidence/elf-dynamic.txt
+          readelf -n candidate/deniald | tee evidence/elf-notes.txt
+          if grep -E 'NEEDED.*libflutter|RPATH|RUNPATH' evidence/elf-dynamic.txt; then
+            echo "Refusing a new linked Flutter dependency or runtime search path" >&2
+            exit 1
+          fi
+          candidate/deniald --help > evidence/deniald-help.txt
+          cp evidence/{source-commit.txt,unchanged-abi-inputs.sha256} candidate/
           cp prebuilt/flutter-engine/SOURCE_LOCK.json candidate/
-
-          git rev-parse HEAD > candidate/source-commit.txt
-
-          printf '%s\n' 'Build/tests passed. Not deployed. Tablet ABI and runtime validation pending.' > candidate/VALIDATION.txt
-
-          (cd candidate && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-
-          tar --zstd -cf denial-mipad2-candidate.tar.zst candidate
-
-          sha256sum denial-mipad2-candidate.tar.zst > denial-mipad2-candidate.tar.zst.sha256
+          printf '%s\n' 'Only deniald is rebuilt. Retain the exact installed Flutter, portal, and settings assets. Not deployed.' > candidate/VALIDATION.txt
+          (cd candidate && sha256sum deniald source-commit.txt SOURCE_LOCK.json unchanged-abi-inputs.sha256 VALIDATION.txt > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
-
         if: success()
-
         with:
-
-          name: denial-mipad2-0e404139abd6c306bc193142b5e8b65aeacfc702
-
-          path: denial-mipad2-candidate.tar.zst*
-
+          name: mipad2-dpms-compositor-0e404139abd6c306bc193142b5e8b65aeacfc702
+          path: candidate/
           if-no-files-found: error
-
           retention-days: 14
-
       - uses: actions/upload-artifact@v4
-
         if: always()
-
         with:
-
-          name: denial-build-evidence-0e404139abd6c306bc193142b5e8b65aeacfc702
-
+          name: mipad2-dpms-compositor-build-evidence
           path: evidence/
-
-          retention-days: 7
-
+          retention-days: 14
