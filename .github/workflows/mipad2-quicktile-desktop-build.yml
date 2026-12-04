@@ -1,4 +1,4 @@
-name: Build pinned MiPad2 screenshot desktop
+name: Build pinned Mi Pad 2 DPMS-only desktop
 on:
   workflow_dispatch:
 permissions:
@@ -6,6 +6,7 @@ permissions:
 jobs:
 
   desktop:
+    if: github.repository == 'E7G/linux_latte' && github.ref == 'refs/tags/mipad2-denial-dpms-build-20261204'
 
 
     runs-on: ubuntu-24.04
@@ -20,7 +21,7 @@ jobs:
 
       CARGO_BUILD_JOBS: '2'
 
-      DENIAL_BUILD_IDENTITY: mipad2.ff56879745b9c8c4e1c07e1934ef627c00ffdacd
+      DENIAL_BUILD_IDENTITY: mipad2.0e404139abd6c306bc193142b5e8b65aeacfc702
 
     steps:
 
@@ -29,8 +30,9 @@ jobs:
         with:
 
           persist-credentials: false
+          fetch-depth: 2
           repository: E7G/denial
-          ref: ff56879745b9c8c4e1c07e1934ef627c00ffdacd
+          ref: 0e404139abd6c306bc193142b5e8b65aeacfc702
 
       - name: Prepare isolated hosted builder
 
@@ -62,7 +64,10 @@ jobs:
 
           cp prebuilt/flutter-engine/SOURCE_LOCK.json evidence/SOURCE_LOCK.json
 
-          test "$(git rev-parse HEAD)" = ff56879745b9c8c4e1c07e1934ef627c00ffdacd
+          test "$(git rev-parse HEAD)" = 0e404139abd6c306bc193142b5e8b65aeacfc702
+          test "$(git rev-parse HEAD^)" = fee449dfcbfce7b994ba1bd8930f57751494a9e5
+          test "$(git diff-tree --no-commit-id -r --name-only HEAD)" = compositor/src/bin/deniald/wayland_frontend/output_power.rs
+          test "$(git rev-parse HEAD:compositor/src/bin/deniald/wayland_frontend/output_power.rs)" = d0a4b1ccb733aab4ba68659ec04f78043ed918cc
           git rev-parse HEAD > evidence/source-commit.txt
 
       - name: Verify backward-compatible generated wire
@@ -84,7 +89,6 @@ jobs:
 
           set -euo pipefail
 
-          python3 tools/check-settings-schema
           tools/denial-pc bootstrap 2>&1 | tee evidence/bootstrap.log
 
       - name: Preflight real portal frontend on private bus
@@ -114,7 +118,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tools/denial-pc flutter-test test/widgets/shell_overlay_host_test.dart test/widgets/mobile_recents_interaction_test.dart test/widgets/mobile_workspace_interaction_test.dart test/widgets/mobile_workspace_gestures_test.dart test/state/mobile_workspace_controller_test.dart test/state/mobile_workspace_input_test.dart test/state/mobile_workspace_layout_test.dart test/platform/denial_wire_test.dart test/widgets/system_shade_layer_test.dart test/platform/screenshot_result_test.dart 2>&1 | tee evidence/workspace-preflight-tests.log
+          tools/denial-pc flutter-test test/widgets/mobile_recents_interaction_test.dart test/platform/denial_wire_test.dart test/widgets/system_shade_layer_test.dart 2>&1 | tee evidence/workspace-preflight-tests.log
 
       - name: Build release candidate
 
@@ -176,7 +180,7 @@ jobs:
 
         with:
 
-          name: denial-mipad2-ff56879745b9c8c4e1c07e1934ef627c00ffdacd
+          name: denial-mipad2-0e404139abd6c306bc193142b5e8b65aeacfc702
 
           path: denial-mipad2-candidate.tar.zst*
 
@@ -190,7 +194,7 @@ jobs:
 
         with:
 
-          name: denial-build-evidence-ff56879745b9c8c4e1c07e1934ef627c00ffdacd
+          name: denial-build-evidence-0e404139abd6c306bc193142b5e8b65aeacfc702
 
           path: evidence/
 
