@@ -6,7 +6,7 @@ permissions:
 jobs:
 
   desktop:
-    if: github.repository == 'E7G/linux_latte' && github.ref == 'refs/tags/mipad2-denial-dpms-build-20261204'
+    if: github.repository == 'E7G/linux_latte' && github.ref == 'refs/tags/mipad2-denial-dpms-build-v2-20261204'
 
 
     runs-on: ubuntu-24.04
@@ -91,6 +91,28 @@ jobs:
 
           tools/denial-pc bootstrap 2>&1 | tee evidence/bootstrap.log
 
+      - name: Apply the pinned test-only Portal fixture for Ubuntu 24.04
+        shell: bash
+        run: |
+          set -euo pipefail
+          orig=compositor/denial-portal/src/main.rs
+          compatible="$RUNNER_TEMP/denial-portal-test-fixture.rs"
+          test "$(git hash-object "$orig")" = 6c6b3c804c7fcbb940d50fd51846b57f9f3ef029
+          curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 \
+            "https://raw.githubusercontent.com/E7G/denial/ff56879745b9c8c4e1c07e1934ef627c00ffdacd/compositor/denial-portal/src/main.rs" \
+            --output "$compatible"
+          test "$(git hash-object "$compatible")" = 7f77b5631f19546772198c74d238ada52be46fec
+          python3 - "$orig" "$compatible" <<'PY'
+          from pathlib import Path
+          import sys
+          a, b = [Path(p).read_bytes() for p in sys.argv[1:]]
+          marker = b"#[cfg(test)]\nmod tests {"
+          if a.count(marker) != 1 or b.count(marker) != 1 or a.split(marker)[0] != b.split(marker)[0]:
+              raise SystemExit("Portal compatibility fixture changed production code")
+          PY
+          install -m0644 "$compatible" "$orig"
+          git diff -- "$orig" > evidence/portal-test-only-fixture.patch
+
       - name: Preflight real portal frontend on private bus
         shell: bash
         run: |
@@ -128,6 +150,8 @@ jobs:
 
           set -euo pipefail
 
+          git restore -- compositor/denial-portal/src/main.rs
+          git diff --exit-code HEAD --
           tools/denial-pc build 2>&1 | tee evidence/build.log
 
           git diff --exit-code -- prebuilt/flutter-engine/SOURCE_LOCK.json dart_shell/pubspec.lock compositor/Cargo.lock
@@ -140,7 +164,13 @@ jobs:
 
           set -euo pipefail
 
+          install -m0644 "$RUNNER_TEMP/denial-portal-test-fixture.rs" compositor/denial-portal/src/main.rs
           tools/denial-pc test 2>&1 | tee evidence/tests.log
+
+      - name: Restore and verify the original checkout before staging release artifacts
+        run: |
+          git restore -- compositor/denial-portal/src/main.rs
+          git diff --exit-code HEAD --
 
       - name: Stage candidate without deployment
 
