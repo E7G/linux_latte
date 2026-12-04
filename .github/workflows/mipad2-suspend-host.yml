@@ -9,6 +9,7 @@ on:
       - 'fix_file/tests/mipad2-rtc-pm1-*'
       - 'fix_file/tests/mipad2-serial-debug-awake*.py'
       - 'fix_file/tests/mipad2-pmc-s2idle-report*.py'
+      - 'fix_file/tests/mipad2-pme-inventory*.py'
       - '.github/workflows/mipad2-suspend-host.yml'
   push:
     branches: ['codex/mipad2-7.2-integrated']
@@ -18,6 +19,7 @@ on:
       - 'fix_file/tests/mipad2-rtc-pm1-*'
       - 'fix_file/tests/mipad2-serial-debug-awake*.py'
       - 'fix_file/tests/mipad2-pmc-s2idle-report*.py'
+      - 'fix_file/tests/mipad2-pme-inventory*.py'
       - '.github/workflows/mipad2-suspend-host.yml'
 
 permissions:
@@ -40,3 +42,4 @@ jobs:
           bash -n fix_file/tests/mipad2-rtc-pm1-capture.sh
           python3 -B fix_file/tests/mipad2-rtc-pm1-report-test.py
           python3 -OB fix_file/tests/mipad2-rtc-pm1-report-test.py
+          python3 -B fix_file/tests/mipad2-pme-inventory-host-test.py
