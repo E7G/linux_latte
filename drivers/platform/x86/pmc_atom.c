@@ -556,8 +556,36 @@ static void pmc_s2idle_check(void)
 #endif
 }
 
+#ifdef CONFIG_DEBUG_FS
+static void pmc_s2idle_resume_snapshot(void)
+{
+	struct pmc_dev *pmc = &pmc_device;
+	u32 d3_sts_0, d3_sts_1, pss, s0i3_tmr, s0_tmr;
+
+	if (!pmc->mipad2_pss_probe_allowed ||
+	    !trace_pmc_atom_s2idle_resume_enabled())
+		return;
+
+	/*
+	 * The ACPI LPS0 restore callback runs after the s2idle wait and
+	 * before the firmware exit hook or device noirq resume. This is a
+	 * post-wait observation, not an in-residency sample. If suspend
+	 * aborts before the wait, consumers must discard the sample.
+	 */
+	d3_sts_0 = pmc_reg_read(pmc, PMC_D3_STS_0);
+	d3_sts_1 = pmc_reg_read(pmc, PMC_D3_STS_1);
+	pss = pmc_reg_read(pmc, PMC_PSS);
+	s0i3_tmr = pmc_reg_read(pmc, PMC_S0I3_TMR);
+	s0_tmr = pmc_reg_read(pmc, PMC_S0_TMR);
+	trace_pmc_atom_s2idle_resume(d3_sts_0, d3_sts_1, pss, s0i3_tmr, s0_tmr);
+}
+#endif
+
 static struct acpi_s2idle_dev_ops pmc_s2idle_ops = {
 	.check = pmc_s2idle_check,
+#ifdef CONFIG_DEBUG_FS
+	.restore = pmc_s2idle_resume_snapshot,
+#endif
 };
 
 static void pmc_s2idle_check_register(void)

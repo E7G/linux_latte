@@ -38,6 +38,33 @@ TRACE_EVENT(pmc_atom_s2idle,
 		  __entry->pss, __entry->forced_clks)
 );
 
+TRACE_EVENT(pmc_atom_s2idle_resume,
+
+	TP_PROTO(u32 d3_sts_0, u32 d3_sts_1, u32 pss, u32 s0i3_tmr, u32 s0_tmr),
+
+	TP_ARGS(d3_sts_0, d3_sts_1, pss, s0i3_tmr, s0_tmr),
+
+	TP_STRUCT__entry(
+		__field(u32, d3_sts_0)
+		__field(u32, d3_sts_1)
+		__field(u32, pss)
+		__field(u32, s0i3_tmr)
+		__field(u32, s0_tmr)
+	),
+
+	TP_fast_assign(
+		__entry->d3_sts_0 = d3_sts_0;
+		__entry->d3_sts_1 = d3_sts_1;
+		__entry->pss = pss;
+		__entry->s0i3_tmr = s0i3_tmr;
+		__entry->s0_tmr = s0_tmr;
+	),
+
+	TP_printk("d3_sts_0=0x%08x d3_sts_1=0x%08x pss=0x%08x s0i3_tmr=0x%08x s0_tmr=0x%08x",
+		  __entry->d3_sts_0, __entry->d3_sts_1, __entry->pss,
+		  __entry->s0i3_tmr, __entry->s0_tmr)
+);
+
 #endif /* _TRACE_PMC_ATOM_H */
 
 #include <trace/define_trace.h>
