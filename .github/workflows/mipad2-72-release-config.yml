@@ -178,7 +178,10 @@ jobs:
             .path == ".github/workflows/mipad2-72-release-config.yml" and
             .status == "completed" and .conclusion == "success"'
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FALLBACK_RUN" | jq -e '
-            .head_branch == "codex/mipad2-72-lpat31-replay" and
+            .head_sha == "a477b661aecbbacbbadfd38148cc633731e0c9c6" and
+            .event == "workflow_dispatch" and
+            (.head_branch == "codex/mipad2-72-lpat31-replay" or
+             .head_branch == "mipad2-7.2.15-lpat31-cloud-fallback-20261209") and
             .path == ".github/workflows/mipad2-72-daily.yml" and
             .status == "completed" and .conclusion == "success"'
       - name: Download exact combined build
