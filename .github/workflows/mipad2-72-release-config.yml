@@ -10,6 +10,9 @@ on:
       - fs/erofs/Kconfig
       - net/netfilter/Kconfig
       - fix_file/tests/mipad2-kernel-config-audit.sh
+      - drivers/power/supply/bq27xxx_battery.c
+      - drivers/power/supply/bq27xxx_battery_i2c.c
+      - fix_file/tests/mipad2-bq27520-status-test.py
       - scripts/mipad2_verify_release_modules.py
       - scripts/mipad2_verify_daily_bundle.py
       - .github/workflows/mipad2-72-release-config.yml
@@ -22,6 +25,9 @@ on:
       - fs/erofs/Kconfig
       - net/netfilter/Kconfig
       - fix_file/tests/mipad2-kernel-config-audit.sh
+      - drivers/power/supply/bq27xxx_battery.c
+      - drivers/power/supply/bq27xxx_battery_i2c.c
+      - fix_file/tests/mipad2-bq27520-status-test.py
       - scripts/mipad2_verify_release_modules.py
       - scripts/mipad2_verify_daily_bundle.py
       - .github/workflows/mipad2-72-release-config.yml
@@ -63,13 +69,18 @@ jobs:
         run: |
           apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           sudo apt-get "${apt_sources[@]}" update
-          sudo apt-get "${apt_sources[@]}" install -y bison flex clang llvm lld
+          sudo apt-get "${apt_sources[@]}" install -y bison flex clang llvm lld gcc
+      - name: Exercise Mi Pad 2 BQ27520 battery-status precedence
+        run: python3 -B fix_file/tests/mipad2-bq27520-status-test.py
       - name: Resolve the distribution defconfig with LLVM
         run: |
           make LLVM=1 ARCH=x86_64 O="$RUNNER_TEMP/mipad2-config" xiaomipad2_defconfig
           config="$RUNNER_TEMP/mipad2-config/.config"
           grep -Fqx CONFIG_X86_INTEL_LPSS=y "$config"
           grep -Fqx CONFIG_EVENT_TRACING=y "$config"
+          grep -Fqx CONFIG_DMI=y "$config"
+          grep -Fqx CONFIG_BATTERY_BQ27XXX=y "$config"
+          grep -Fqx CONFIG_BATTERY_BQ27XXX_I2C=y "$config"
           sh fix_file/tests/mipad2-kernel-config-audit.sh "$config" integrated-7.2
           sed 's/^CONFIG_IIO_CHT_WC_ADC=m$/# CONFIG_IIO_CHT_WC_ADC is not set/' "$config" > "$config.no-adc"
           if sh fix_file/tests/mipad2-kernel-config-audit.sh "$config.no-adc" integrated-7.2; then
