@@ -18,6 +18,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/dmi.h>
+#include <linux/iio/consumer.h>
 #include <linux/init.h>
 #include <linux/slab.h>
 #include <linux/types.h>
@@ -116,6 +117,7 @@ struct acpi_thermal {
 	struct acpi_thermal_trips trips;
 	struct thermal_zone_device *thermal_zone;
 	int kelvin_offset;	/* in millidegrees */
+	bool mipad2_tz00;
 	struct work_struct thermal_check_work;
 	struct mutex thermal_check_lock;
 	refcount_t thermal_check_count;
@@ -473,6 +475,72 @@ static void acpi_thermal_get_trip_points(struct acpi_thermal *tz)
 		tz->trips.active[i].trip.temp_dk = THERMAL_TEMP_INVALID;
 }
 
+/*
+ * The Mi Pad 2 Whiskey Cove DSDT uses PMI5.TMP2 for both TZ00 and STR2.
+ * If the GPIO or DPTF OpRegion is unavailable, TZ00 returns 0x0aac
+ * (0 C) while STR2 returns zero. Use the existing calibrated STR2
+ * provider without installing a partial ACPI OpRegion.
+ */
+static bool acpi_thermal_mipad2_tz00(struct acpi_device *adev)
+{
+	unsigned long long pmid;
+	acpi_handle handle;
+
+	if (!IS_REACHABLE(CONFIG_IIO) ||
+	    !dmi_match(DMI_SYS_VENDOR, "Xiaomi Inc") ||
+	    !dmi_match(DMI_PRODUCT_NAME, "Mipad2"))
+		return false;
+
+	if (ACPI_FAILURE(acpi_get_handle(NULL, "\\_TZ_.TZ00", &handle)) ||
+	    adev->handle != handle)
+		return false;
+
+	return ACPI_SUCCESS(acpi_evaluate_integer(NULL, "\\PMID", NULL, &pmid)) &&
+	       pmid == 3;
+}
+
+static void acpi_thermal_mipad2_get_temp(struct acpi_thermal *tz, int *temp)
+{
+	unsigned long long gpio_ready, thermal_ready;
+	struct iio_channel *chan;
+	int ret, val;
+
+	if (!IS_REACHABLE(CONFIG_IIO))
+		return;
+
+	/*
+	 * 0x0aac can also be a genuine 0 C sample. Check the same readiness
+	 * fields as the AML before deciding whether to replace it.
+	 */
+	if (ACPI_FAILURE(acpi_evaluate_integer(NULL, "\\_SB_.PCI0.I2C7.PMI5.AVBG",
+					      NULL, &gpio_ready)) ||
+	    ACPI_FAILURE(acpi_evaluate_integer(NULL, "\\_SB_.PCI0.I2C7.PMI5.AVBD",
+					      NULL, &thermal_ready)))
+		goto invalid;
+
+	if (gpio_ready == 1 && thermal_ready == 1)
+		return;
+
+	/* Do not pin the ADC: it can bind late or be unbound. */
+	chan = iio_channel_get(NULL, "mipad2-dptf-str2");
+	if (IS_ERR(chan))
+		goto invalid;
+
+	ret = iio_read_channel_attribute(chan, &val, NULL, IIO_CHAN_INFO_PROCESSED);
+	iio_channel_release(chan);
+	if (ret != IIO_VAL_INT || val < -tz->kelvin_offset ||
+	    val > INT_MAX - tz->kelvin_offset - 50)
+		goto invalid;
+
+	tz->temp_dk = DIV_ROUND_CLOSEST(val + tz->kelvin_offset, 100);
+	*temp = val;
+	return;
+
+invalid:
+	/* No sample: do not report the firmware's synthetic 0 C as measured. */
+	*temp = THERMAL_TEMP_INVALID;
+}
+
 /* sys I/F for generic thermal sysfs support */
 
 static int thermal_get_temp(struct thermal_zone_device *thermal, int *temp)
@@ -489,6 +557,9 @@ static int thermal_get_temp(struct thermal_zone_device *thermal, int *temp)
 
 	*temp = deci_kelvin_to_millicelsius_with_offset(tz->temp_dk,
 							tz->kelvin_offset);
+	if (tz->mipad2_tz00 && tz->temp_dk == 0x0aac)
+		acpi_thermal_mipad2_get_temp(tz, temp);
+
 	return 0;
 }
 
@@ -809,6 +880,7 @@ static int acpi_thermal_probe(struct platform_device *pdev)
 
 	tz->device = device;
 	strscpy(tz->name, device->pnp.bus_id);
+	tz->mipad2_tz00 = acpi_thermal_mipad2_tz00(device);
 
 	acpi_thermal_aml_dependency_fix(tz);
 
