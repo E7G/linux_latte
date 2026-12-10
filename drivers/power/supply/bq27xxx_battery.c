@@ -43,6 +43,7 @@
  */
 
 #include <linux/device.h>
+#include <linux/dmi.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/param.h>
@@ -1899,7 +1900,17 @@ static int bq27xxx_battery_current_and_status(
 		val_curr->intval = curr;
 
 	if (val_status) {
-		if (bq27xxx_battery_is_full(di, flags))
+		/*
+		 * Mi Pad 2's BQ27520 can retain FC after unplugging.
+		 * Match the factory driver's discharge precedence when
+		 * the signed current corroborates the DSG flag.
+		 */
+		if (di->chip == BQ2752X && curr < 0 &&
+		    (flags & BQ27XXX_FLAG_DSC) && (flags & BQ27XXX_FLAG_FC) &&
+		    dmi_match(DMI_PRODUCT_NAME, "Mipad2") &&
+		    dmi_match(DMI_SYS_VENDOR, "Xiaomi Inc"))
+			val_status->intval = POWER_SUPPLY_STATUS_DISCHARGING;
+		else if (bq27xxx_battery_is_full(di, flags))
 			val_status->intval = POWER_SUPPLY_STATUS_FULL;
 		else if (curr > 0)
 			val_status->intval = POWER_SUPPLY_STATUS_CHARGING;
