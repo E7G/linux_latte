@@ -149,7 +149,30 @@ static int acpi_thermal_get_temperature(struct acpi_thermal *tz)
 	return 0;
 }
 
-static int acpi_thermal_get_polling_frequency(struct acpi_thermal *tz)
+/* Distinguish the AML's sentinel from a genuine 0 C reading. */
+static int acpi_thermal_mipad2_aml_ready(void)
+{
+	unsigned long long gpio_ready, thermal_ready;
+
+	if (ACPI_FAILURE(acpi_evaluate_integer(NULL, "\\_SB_.PCI0.I2C7.PMI5.AVBG",
+					      NULL, &gpio_ready)) ||
+	    ACPI_FAILURE(acpi_evaluate_integer(NULL, "\\_SB_.PCI0.I2C7.PMI5.AVBD",
+					      NULL, &thermal_ready)))
+		return -ENODATA;
+
+	return gpio_ready == 1 && thermal_ready == 1;
+}
+
+/*
+ * Some Mi Pad 2 firmware provides a critical trip for TZ00 but neither
+ * a polling interval nor an AML temperature notification for the zone.
+ * Poll only that zone when it needs the SYSTEMP2 fallback, without
+ * changing the firmware's critical temperature or any PMIC threshold.
+ */
+#define MIPAD2_TZ00_POLL_DECISECONDS	20
+
+static int acpi_thermal_get_polling_frequency(struct acpi_thermal *tz,
+					      bool has_critical_trip)
 {
 	acpi_status status = AE_OK;
 	unsigned long long tmp;
@@ -158,7 +181,11 @@ static int acpi_thermal_get_polling_frequency(struct acpi_thermal *tz)
 		return -EINVAL;
 
 	status = acpi_evaluate_integer(tz->device->handle, "_TZP", NULL, &tmp);
-	if (ACPI_FAILURE(status))
+	if (status == AE_NOT_FOUND && tz->mipad2_tz00 &&
+	    tz->temp_dk == 0x0aac && has_critical_trip &&
+	    acpi_thermal_mipad2_aml_ready() == 0)
+		tmp = MIPAD2_TZ00_POLL_DECISECONDS;
+	else if (ACPI_FAILURE(status))
 		return -ENODEV;
 
 	tz->polling_frequency = tmp;
@@ -501,24 +528,16 @@ static bool acpi_thermal_mipad2_tz00(struct acpi_device *adev)
 
 static void acpi_thermal_mipad2_get_temp(struct acpi_thermal *tz, int *temp)
 {
-	unsigned long long gpio_ready, thermal_ready;
 	struct iio_channel *chan;
 	int ret, val;
 
 	if (!IS_REACHABLE(CONFIG_IIO))
 		return;
 
-	/*
-	 * 0x0aac can also be a genuine 0 C sample. Check the same readiness
-	 * fields as the AML before deciding whether to replace it.
-	 */
-	if (ACPI_FAILURE(acpi_evaluate_integer(NULL, "\\_SB_.PCI0.I2C7.PMI5.AVBG",
-					      NULL, &gpio_ready)) ||
-	    ACPI_FAILURE(acpi_evaluate_integer(NULL, "\\_SB_.PCI0.I2C7.PMI5.AVBD",
-					      NULL, &thermal_ready)))
+	ret = acpi_thermal_mipad2_aml_ready();
+	if (ret < 0)
 		goto invalid;
-
-	if (gpio_ready == 1 && thermal_ready == 1)
+	if (ret)
 		return;
 
 	/* Do not pin the ADC: it can bind late or be unbound. */
@@ -905,7 +924,8 @@ static int acpi_thermal_probe(struct platform_device *pdev)
 	if (tzp)
 		tz->polling_frequency = tzp;
 	else
-		acpi_thermal_get_polling_frequency(tz);
+		acpi_thermal_get_polling_frequency(tz,
+						   crit_temp != THERMAL_TEMP_INVALID);
 
 	acpi_thermal_guess_offset(tz, crit_temp);
 

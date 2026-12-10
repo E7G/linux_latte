@@ -14,6 +14,7 @@ source = cli.parse_args().source.read_text()
 names = (
     "static int acpi_thermal_get_temperature(",
     "static bool acpi_thermal_mipad2_tz00(",
+    "static int acpi_thermal_mipad2_aml_ready(", 
     "static void acpi_thermal_mipad2_get_temp(",
     "static int thermal_get_temp(",
 )
@@ -181,4 +182,3 @@ with tempfile.TemporaryDirectory() as work:
                             "-fsanitize=undefined", *opts, fixture, "-o", out], check=True)
             subprocess.run([out], check=True)
 print("PASS: production TZ00 dispatch, 2,880 cases per build; IIO absent, missing, and rebound")
-
