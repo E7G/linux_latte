@@ -6,6 +6,10 @@ on:
     paths:
       - arch/x86/configs/xiaomipad2_defconfig
       - drivers/acpi/pmic/Kconfig
+      - drivers/acpi/thermal.c
+      - drivers/thermal/Kconfig
+      - drivers/iio/adc/intel-chtwc-adc.c
+      - fix_file/tests/mipad2-tz00-test.py
       - drivers/iio/adc/Kconfig
       - fs/erofs/Kconfig
       - net/netfilter/Kconfig
@@ -21,6 +25,10 @@ on:
     paths:
       - arch/x86/configs/xiaomipad2_defconfig
       - drivers/acpi/pmic/Kconfig
+      - drivers/acpi/thermal.c
+      - drivers/thermal/Kconfig
+      - drivers/iio/adc/intel-chtwc-adc.c
+      - fix_file/tests/mipad2-tz00-test.py
       - drivers/iio/adc/Kconfig
       - fs/erofs/Kconfig
       - net/netfilter/Kconfig
@@ -72,6 +80,9 @@ jobs:
           sudo apt-get "${apt_sources[@]}" install -y bison flex clang llvm lld gcc
       - name: Exercise Mi Pad 2 BQ27520 battery-status precedence
         run: python3 -B fix_file/tests/mipad2-bq27520-status-test.py
+      - name: Exercise Mi Pad 2 TZ00 firmware-temperature fallback
+        run: |
+          python3 -B fix_file/tests/mipad2-tz00-test.py
       - name: Resolve the distribution defconfig with LLVM
         run: |
           make LLVM=1 ARCH=x86_64 O="$RUNNER_TEMP/mipad2-config" xiaomipad2_defconfig
@@ -79,6 +90,9 @@ jobs:
           grep -Fqx CONFIG_X86_INTEL_LPSS=y "$config"
           grep -Fqx CONFIG_EVENT_TRACING=y "$config"
           grep -Fqx CONFIG_DMI=y "$config"
+          grep -Fqx CONFIG_ACPI_THERMAL=y "$config"
+          grep -Fqx CONFIG_IIO=y "$config"
+          grep -Fqx CONFIG_THERMAL_NETLINK=y "$config"
           grep -Fqx CONFIG_BATTERY_BQ27XXX=y "$config"
           grep -Fqx CONFIG_BATTERY_BQ27XXX_I2C=y "$config"
           sh fix_file/tests/mipad2-kernel-config-audit.sh "$config" integrated-7.2
