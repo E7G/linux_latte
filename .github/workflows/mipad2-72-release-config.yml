@@ -10,6 +10,7 @@ on:
       - drivers/thermal/Kconfig
       - drivers/iio/adc/intel-chtwc-adc.c
       - fix_file/tests/mipad2-tz00-test.py
+      - fix_file/tests/mipad2-tz00-periodic-test.py
       - drivers/iio/adc/Kconfig
       - fs/erofs/Kconfig
       - net/netfilter/Kconfig
@@ -29,6 +30,7 @@ on:
       - drivers/thermal/Kconfig
       - drivers/iio/adc/intel-chtwc-adc.c
       - fix_file/tests/mipad2-tz00-test.py
+      - fix_file/tests/mipad2-tz00-periodic-test.py
       - drivers/iio/adc/Kconfig
       - fs/erofs/Kconfig
       - net/netfilter/Kconfig
@@ -83,6 +85,7 @@ jobs:
       - name: Exercise Mi Pad 2 TZ00 firmware-temperature fallback
         run: |
           python3 -B fix_file/tests/mipad2-tz00-test.py
+          python3 -B fix_file/tests/mipad2-tz00-periodic-test.py drivers/acpi/thermal.c
       - name: Resolve the distribution defconfig with LLVM
         run: |
           make LLVM=1 ARCH=x86_64 O="$RUNNER_TEMP/mipad2-config" xiaomipad2_defconfig
