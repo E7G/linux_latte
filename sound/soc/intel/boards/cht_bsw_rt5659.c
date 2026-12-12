@@ -701,7 +701,7 @@ static struct snd_soc_codec_conf cht_tfa_codec_conf[] = {
 static int cht_late_probe(struct snd_soc_card *card)
 {
 	struct snd_ctl_elem_value *value;
-	struct snd_kcontrol *kcontrol;
+	struct snd_kcontrol *kcontrol, *left = NULL, *right = NULL;
 	int ret;
 
 	/*
@@ -719,16 +719,39 @@ static int cht_late_probe(struct snd_soc_card *card)
 	if (!kcontrol)
 		return -ENODEV;
 
+	/*
+	 * The bypass codec clears CHSA on both amps. Route the stereo pair
+	 * before the first PCM open, even without userspace UCM. The factory
+	 * DSP backend has no Amp Input muxes and owns its channel routing.
+	 */
+	if (IS_ENABLED(CONFIG_SND_SOC_TFA989X) &&
+	    !IS_ENABLED(CONFIG_SND_SOC_TFA98XX_XIAOMI) &&
+	    dmi_match(DMI_SYS_VENDOR, "Xiaomi Inc") &&
+	    dmi_match(DMI_PRODUCT_NAME, "Mipad2")) {
+		left = snd_soc_card_get_kcontrol(card, "Left Amp Input");
+		right = snd_soc_card_get_kcontrol(card, "Right Amp Input");
+		if (!left || !right)
+			return -ENODEV;
+	}
+
 	value = kzalloc(sizeof(*value), GFP_KERNEL);
 	if (!value)
 		return -ENOMEM;
 	value->value.enumerated.item[0] = 2; /* DAC_REF */
 	ret = snd_soc_dapm_put_enum_double(kcontrol, value);
-	kfree(value);
-	if (ret < 0)
-		return ret;
+	if (ret < 0 || !left)
+		goto out;
 
-	return 0;
+	value->value.enumerated.item[0] = 0; /* Left */
+	ret = snd_soc_dapm_put_enum_double(left, value);
+	if (ret < 0)
+		goto out;
+
+	value->value.enumerated.item[0] = 1; /* Right */
+	ret = snd_soc_dapm_put_enum_double(right, value);
+out:
+	kfree(value);
+	return ret < 0 ? ret : 0;
 }
 
 /* SoC card */

@@ -5,6 +5,8 @@ on:
     branches: [codex/mipad2-7.2-integrated]
     paths:
       - arch/x86/configs/xiaomipad2_defconfig
+      - sound/soc/intel/boards/cht_bsw_rt5659.c
+      - fix_file/tests/mipad2-dapm-init-test.py
       - drivers/acpi/pmic/Kconfig
       - drivers/acpi/thermal.c
       - drivers/thermal/Kconfig
@@ -25,6 +27,8 @@ on:
     branches: [codex/mipad2-7.2-integrated]
     paths:
       - arch/x86/configs/xiaomipad2_defconfig
+      - sound/soc/intel/boards/cht_bsw_rt5659.c
+      - fix_file/tests/mipad2-dapm-init-test.py
       - drivers/acpi/pmic/Kconfig
       - drivers/acpi/thermal.c
       - drivers/thermal/Kconfig
@@ -80,6 +84,8 @@ jobs:
           apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           sudo apt-get "${apt_sources[@]}" update
           sudo apt-get "${apt_sources[@]}" install -y bison flex clang llvm lld gcc
+      - name: Exercise Mi Pad 2 DAPM cold and warm speaker defaults
+        run: python3 -B fix_file/tests/mipad2-dapm-init-test.py
       - name: Exercise Mi Pad 2 BQ27520 battery-status precedence
         run: python3 -B fix_file/tests/mipad2-bq27520-status-test.py
       - name: Exercise Mi Pad 2 TZ00 firmware-temperature fallback
