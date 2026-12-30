@@ -8,6 +8,12 @@ on:
       - drivers/platform/x86/x86-android-tablets/core.c
       - drivers/platform/x86/x86-android-tablets/other.c
       - drivers/platform/x86/x86-android-tablets/x86-android-tablets.h
+      - drivers/acpi/video_detect.c
+      - drivers/acpi/x86/utils.c
+      - drivers/mfd/intel_soc_pmic_chtwc.c
+      - drivers/platform/x86/x86-android-tablets/dmi.c
+      - drivers/staging/media/atomisp/pci/atomisp_csi2_bridge.c
+      - fix_file/tests/mipad2-dmi-exact-host-test.py
       - fix_file/tests/mipad2-i2c-fallback-host-test.py
       - .github/workflows/mipad2-72-i2c-fallback.yml
   pull_request:
@@ -16,6 +22,12 @@ on:
       - drivers/platform/x86/x86-android-tablets/core.c
       - drivers/platform/x86/x86-android-tablets/other.c
       - drivers/platform/x86/x86-android-tablets/x86-android-tablets.h
+      - drivers/acpi/video_detect.c
+      - drivers/acpi/x86/utils.c
+      - drivers/mfd/intel_soc_pmic_chtwc.c
+      - drivers/platform/x86/x86-android-tablets/dmi.c
+      - drivers/staging/media/atomisp/pci/atomisp_csi2_bridge.c
+      - fix_file/tests/mipad2-dmi-exact-host-test.py
       - fix_file/tests/mipad2-i2c-fallback-host-test.py
       - .github/workflows/mipad2-72-i2c-fallback.yml
 
@@ -38,8 +50,10 @@ jobs:
       - name: Exercise ACPI-owned and DMI fallback enumeration
         run: |
           CC="gcc -fsanitize=undefined -fno-sanitize-recover=all" python3 -B fix_file/tests/mipad2-i2c-fallback-host-test.py
+          CC="gcc -fsanitize=undefined -fno-sanitize-recover=all" python3 -B fix_file/tests/mipad2-dmi-exact-host-test.py
           CC="clang -fsanitize=undefined -fsanitize-trap=undefined" python3 -B -O fix_file/tests/mipad2-i2c-fallback-host-test.py
-      - name: Compile the built-in tablet drivers with the Mi Pad 2 configuration
+          CC="clang -fsanitize=undefined -fsanitize-trap=undefined" python3 -B -O fix_file/tests/mipad2-dmi-exact-host-test.py
+      - name: Compile the board and peripheral drivers with the Mi Pad 2 configuration
         run: |
           out="$RUNNER_TEMP/mipad2-fallback"
           make O="$out" ARCH=x86_64 LLVM=1 xiaomipad2_defconfig
@@ -48,3 +62,4 @@ jobs:
           make O="$out" ARCH=x86_64 LLVM=1 W=1 -j"$(nproc)" drivers/platform/x86/x86-android-tablets/
           test -s "$out/drivers/platform/x86/x86-android-tablets/core.o"
           test -s "$out/drivers/platform/x86/x86-android-tablets/other.o"
+          make O="$out" ARCH=x86_64 LLVM=1 W=1 -j"$(nproc)" drivers/acpi/video_detect.o drivers/acpi/x86/utils.o drivers/mfd/intel_soc_pmic_chtwc.o drivers/staging/media/atomisp/pci/atomisp_csi2_bridge.o

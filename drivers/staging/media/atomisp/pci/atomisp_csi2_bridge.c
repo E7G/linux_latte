@@ -95,8 +95,8 @@ static const struct dmi_system_id gmin_cfg_dmi_overrides[] = {
 	{
 		/* Xiaomi Mipad2 */
 		.matches = {
-			DMI_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
-			DMI_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
+			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
 		},
 		.driver_data = xiaomi_mipad2_vars,
 	},
