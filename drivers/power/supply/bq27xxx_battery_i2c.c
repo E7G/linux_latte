@@ -104,7 +104,19 @@ static int bq27xxx_battery_i2c_read(struct bq27xxx_device_info *di, u8 reg,
 	else
 		msg[1].len = 2;
 
-	ret = bq27xxx_battery_i2c_transfer(client, msg, ARRAY_SIZE(msg));
+	/* Do not stack the board's retry policy on top of the generic one. */
+	if (device_property_present(&client->dev, "i2c-transfer-attempts")) {
+		ret = bq27xxx_battery_i2c_transfer(client, msg, ARRAY_SIZE(msg));
+	} else {
+		do {
+			ret = i2c_transfer(client->adapter, msg, ARRAY_SIZE(msg));
+			if (ret != -EBUSY || ++retry >= 3)
+				break;
+			usleep_range(10000, 11000);
+		} while (1);
+		if (ret >= 0 && ret != ARRAY_SIZE(msg))
+			ret = -EIO;
+	}
 	if (ret < 0)
 		return ret;
 

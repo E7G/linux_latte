@@ -20,6 +20,7 @@ on:
       - drivers/power/supply/bq27xxx_battery.c
       - drivers/power/supply/bq27xxx_battery_i2c.c
       - fix_file/tests/mipad2-bq27520-status-test.py
+      - fix_file/tests/mipad2-bq27xxx-retry-test.py
       - scripts/mipad2_verify_release_modules.py
       - scripts/mipad2_verify_daily_bundle.py
       - .github/workflows/mipad2-72-release-config.yml
@@ -42,6 +43,7 @@ on:
       - drivers/power/supply/bq27xxx_battery.c
       - drivers/power/supply/bq27xxx_battery_i2c.c
       - fix_file/tests/mipad2-bq27520-status-test.py
+      - fix_file/tests/mipad2-bq27xxx-retry-test.py
       - scripts/mipad2_verify_release_modules.py
       - scripts/mipad2_verify_daily_bundle.py
       - .github/workflows/mipad2-72-release-config.yml
@@ -88,6 +90,8 @@ jobs:
         run: python3 -B fix_file/tests/mipad2-dapm-init-test.py
       - name: Exercise Mi Pad 2 BQ27520 battery-status precedence
         run: python3 -B fix_file/tests/mipad2-bq27520-status-test.py
+      - name: Check generic and board-specific BQ27xxx read retries
+        run: python3 -IB fix_file/tests/mipad2-bq27xxx-retry-test.py
       - name: Exercise Mi Pad 2 TZ00 firmware-temperature fallback
         run: |
           python3 -B fix_file/tests/mipad2-tz00-test.py
