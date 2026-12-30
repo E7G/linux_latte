@@ -223,8 +223,8 @@ const struct dmi_system_id x86_android_tablet_ids[] __initconst = {
 	{
 		/* Xiaomi Mi Pad 2 */
 		.matches = {
-			DMI_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
-			DMI_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
+			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
 		},
 		.driver_data = (void *)&xiaomi_mipad2_info,
 	},

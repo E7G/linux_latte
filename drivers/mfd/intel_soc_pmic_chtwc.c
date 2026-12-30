@@ -165,8 +165,8 @@ static const struct dmi_system_id cht_wc_model_dmi_ids[] = {
 		/* Xiaomi Mi Pad 2 */
 		.driver_data = (void *)(long)INTEL_CHT_WC_XIAOMI_MIPAD2,
 		.matches = {
-			DMI_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
-			DMI_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
+			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
 		},
 	}, {
 		/* Lenovo Yoga Book X90F / X90L */

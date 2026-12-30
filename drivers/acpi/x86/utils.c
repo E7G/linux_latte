@@ -77,8 +77,8 @@ static const struct override_status_id override_status_ids[] = {
 
 	/* The Xiaomi Mi Pad 2 uses PWM2 for touchkeys backlight control */
 	PRESENT_ENTRY_HID("80862289", "2", INTEL_ATOM_AIRMONT, {
-		DMI_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
-		DMI_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
+		DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
+		DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
 	      }),
 
 	/*
@@ -88,12 +88,12 @@ static const struct override_status_id override_status_ids[] = {
 	 * Intel camera _DSM data.
 	 */
 	PRESENT_ENTRY_PATH("\\_SB_.PCI0.I2C4.CAM3", INTEL_ATOM_AIRMONT, {
-		DMI_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
-		DMI_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
+		DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
+		DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
 	      }),
 	PRESENT_ENTRY_PATH("\\_SB_.PCI0.I2C4.CA27", INTEL_ATOM_AIRMONT, {
-		DMI_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
-		DMI_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
+		DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
+		DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
 	      }),
 
 	/*
@@ -103,12 +103,12 @@ static const struct override_status_id override_status_ids[] = {
 	 * I2C / serdev enumeration paths can instantiate them.
 	 */
 	PRESENT_ENTRY_PATH("\\_SB_.PCI0.I2C2.RTK3", INTEL_ATOM_AIRMONT, {
-		DMI_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
-		DMI_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
+		DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
+		DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
 	      }),
 	PRESENT_ENTRY_PATH("\\_SB_.PCI0.URT1.BTH1", INTEL_ATOM_AIRMONT, {
-		DMI_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
-		DMI_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
+		DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
+		DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
 	      }),
 
 	/*
@@ -116,8 +116,8 @@ static const struct override_status_id override_status_ids[] = {
 	 * its OSID switch. DD02 brightness control targets I2C2.BL02.
 	 */
 	PRESENT_ENTRY_PATH("\\_SB_.PCI0.I2C2.BL02", INTEL_ATOM_AIRMONT, {
-		DMI_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
-		DMI_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
+		DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Xiaomi Inc"),
+		DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Mipad2"),
 	      }),
 
 	/*
