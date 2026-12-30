@@ -255,6 +255,12 @@ static __init int x86_instantiate_i2c_client(const struct x86_dev_info *dev_info
 		goto put_adap;
 	}
 
+	/* A mutually exclusive device may share the GPIOs at another address. */
+	if (client_info->skip && client_info->skip(adap)) {
+		ret = 0;
+		goto put_adap;
+	}
+
 	ret = x86_acpi_irq_helper_get(&client_info->irq_data);
 	if (ret < 0)
 		goto put_adap;

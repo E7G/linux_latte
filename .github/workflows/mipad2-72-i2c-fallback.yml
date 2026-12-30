@@ -6,12 +6,16 @@ on:
     branches: [fix/mipad2-72-i2c-fallback-irq, codex/mipad2-7.2-integrated]
     paths:
       - drivers/platform/x86/x86-android-tablets/core.c
+      - drivers/platform/x86/x86-android-tablets/other.c
+      - drivers/platform/x86/x86-android-tablets/x86-android-tablets.h
       - fix_file/tests/mipad2-i2c-fallback-host-test.py
       - .github/workflows/mipad2-72-i2c-fallback.yml
   pull_request:
     branches: [codex/mipad2-7.2-integrated]
     paths:
       - drivers/platform/x86/x86-android-tablets/core.c
+      - drivers/platform/x86/x86-android-tablets/other.c
+      - drivers/platform/x86/x86-android-tablets/x86-android-tablets.h
       - fix_file/tests/mipad2-i2c-fallback-host-test.py
       - .github/workflows/mipad2-72-i2c-fallback.yml
 
@@ -35,11 +39,12 @@ jobs:
         run: |
           CC="gcc -fsanitize=undefined -fno-sanitize-recover=all" python3 -B fix_file/tests/mipad2-i2c-fallback-host-test.py
           CC="clang -fsanitize=undefined -fsanitize-trap=undefined" python3 -B -O fix_file/tests/mipad2-i2c-fallback-host-test.py
-      - name: Compile the built-in I2C tablet core with the Mi Pad 2 configuration
+      - name: Compile the built-in tablet drivers with the Mi Pad 2 configuration
         run: |
           out="$RUNNER_TEMP/mipad2-fallback"
           make O="$out" ARCH=x86_64 LLVM=1 xiaomipad2_defconfig
           case "$(make -s O="$out" ARCH=x86_64 LLVM=1 kernelversion)" in 7.2.*) ;; *) exit 1;; esac
           grep -qx 'CONFIG_X86_ANDROID_TABLETS=y' "$out/.config"
-          make O="$out" ARCH=x86_64 LLVM=1 W=1 -j"$(nproc)" drivers/platform/x86/x86-android-tablets/core.o
+          make O="$out" ARCH=x86_64 LLVM=1 W=1 -j"$(nproc)" drivers/platform/x86/x86-android-tablets/
           test -s "$out/drivers/platform/x86/x86-android-tablets/core.o"
+          test -s "$out/drivers/platform/x86/x86-android-tablets/other.o"

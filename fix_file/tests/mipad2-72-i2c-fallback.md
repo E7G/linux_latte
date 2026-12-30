@@ -1,10 +1,22 @@
 # Mi Pad 2 7.2: ACPI touchscreen and DMI fallback
 
-The factory Windows FocalTech INF binds the I2C-HID controller through
-ACPI\FTSC1000. The 7.2 board code explains why the same node can also be
-hidden by firmware: its _STA depends on TCPL. Linux needs both paths: use
-the already-enumerated ACPI client when present, or create the DMI client
-on I2C6 at 0x38 using that board's IRQ if the node is absent.
+The factory Windows FocalTech oem1.inf binds ACPI\FTSC1000. In the matching
+DSDT, I2C6.TCSD (FTSC1000, 0x38) is visible when OSID=1 and TPID=0.
+TCSE (ATML1000, 0x4b) is visible when OSID=1 and TPID=1. In Android mode
+(OSID=4), TCS0 (ATML1000, 0x4a) and TCSC (FTSC0001, 0x38) are visible.
+All four name GPO3 pin 77 and GPO1 pin 20. The firmware descriptions do not
+prove which controller is fitted or whether it responds.
+
+- DSDT SHA-256 (factory and 7.2 captures):
+  `fe557b8b9d4b71a0d9cd443cf8a6d95e42ff6d9fb155bb1c15e9e12a78a70536`
+- FocalTech INF SHA-256:
+  `d760b6a9c707cd840a5fa1114eb6cbd5738a2e4d58ed995d8a4c1ff0f982312a`
+
+In addition to the duplicate-address check, skip the Mi Pad 2 touch
+fallback on an active alternative ACPI description, an unreadable status,
+a missing adapter companion or an existing 0x4a/0x4b client on I2C6.
+Skip only that entry before requesting the IRQ. Do not force _STA, probe
+alternate addresses, or depend on which touchscreen driver binds first.
 
 The duplicate check formerly came after the fallback IRQ request. Even
 a duplicate could request an ACPI-owned GPIO, reconfigure its trigger,

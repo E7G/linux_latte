@@ -815,9 +815,43 @@ static const struct software_node *ktd2026_node_group[] = {
 static struct pwm_device *xiaomi_mipad2_led_pwm;
 
 /*
- * The firmware exposes this controller as FTSC1000 / PNP0C50, but returns
- * _STA == 0 when Xiaomi's Android EFI loader did not set TCPL to 3. Recreate
- * the I2C-HID description from the DSDT resources in that case.
+ * On the Mi Pad 2, TCSD (FTSC1000) is visible for OSID 1, TPID 0.
+ * The alternative TCSE, TCS0 and TCSC descriptions share GPO3 pin 77
+ * and GPO1 pin 20 with TCSD. Never reset a different panel just because
+ * 0x38 is free, even if its ACPI device has no I2C client yet.
+ */
+static int __init xiaomi_mipad2_other_panel(struct acpi_device *adev, void *data)
+{
+	const char *hid = acpi_device_hid(adev);
+	unsigned long long sta;
+
+	if (strcmp(hid, "ATML1000") && strcmp(hid, "FTSC0001"))
+		return 0;
+
+	return ACPI_FAILURE(acpi_bus_get_status_handle(adev->handle, &sta)) || sta;
+}
+
+static int __init xiaomi_mipad2_atmel_client(struct device *dev, void *data)
+{
+	struct i2c_client *client = i2c_verify_client(dev);
+
+	return client && (client->addr == 0x4a || client->addr == 0x4b);
+}
+
+static bool __init xiaomi_mipad2_skip_touch(struct i2c_adapter *adap)
+{
+	struct acpi_device *bus = ACPI_COMPANION(&adap->dev);
+
+	if (bus && !acpi_dev_for_each_child(bus, xiaomi_mipad2_other_panel, NULL) &&
+	    !device_for_each_child(&adap->dev, NULL, xiaomi_mipad2_atmel_client))
+		return false;
+
+	dev_warn(&adap->dev, "Cannot rule out shared touch GPIOs; skipping FTSC1000\n");
+	return true;
+}
+
+/*
+ * Recreate the I2C-HID description for the hidden FocalTech panel.
  */
 static const struct property_entry xiaomi_mipad2_touchscreen_props[] = {
 	PROPERTY_ENTRY_GPIO("reset-gpios", &cherryview_gpiochip_nodes[1],
@@ -996,6 +1030,7 @@ static int __init xiaomi_mipad2_init(struct device *dev)
 static const struct x86_i2c_client_info xiaomi_mipad2_i2c_clients[] __initconst = {
 	{
 		/* FTSC1000 FocalTech I2C-HID touchscreen */
+		.skip = xiaomi_mipad2_skip_touch,
 		.board_info = {
 			.type = "hid-over-i2c",
 			.addr = 0x38,

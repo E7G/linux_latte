@@ -19,12 +19,28 @@ for pattern in (r"^struct x86_i2c_addr_match \{\n.*?^\};",
         raise SystemExit(f"expected a unique production fragment: {pattern}")
     fragments.extend(matches)
 
+other = (Path(__file__).resolve().parents[2] /
+         "drivers/platform/x86/x86-android-tablets/other.c").read_text()
+if other.count(".skip = xiaomi_mipad2_skip_touch,") != 1 or not re.search(
+        r"xiaomi_mipad2_i2c_clients\[\].*?\.skip = xiaomi_mipad2_skip_touch,\s*"
+        r'\.board_info = \{\s*\.type = "hid-over-i2c",\s*\.addr = 0x38,\s*'
+        r'\.dev_name = "FTSC1000",[^}]*\},\s*\.adapter_path = "\\\\_SB_\.PCI0\.I2C6",', other, re.S):
+    raise SystemExit("missing Mi Pad 2 FTSC1000 guard")
+for name in ("other_panel", "atmel_client", "skip_touch"):
+    matches = re.findall(r"^static (?:bool|int) __init xiaomi_mipad2_" + name +
+                         r"\([^{};]*?^\{\n.*?^\}", other, re.M | re.S)
+    if len(matches) != 1:
+        raise SystemExit(f"expected a unique panel guard: {name}")
+    # Only the two kernel iterator callbacks have an unused context.
+    fragments.append(matches[0].replace("void *data)", "void *data __attribute__((unused)))"))
+
 mocks = r"""
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <errno.h>
+#include <string.h>
 
 typedef uint16_t u16;
 #define __init
@@ -36,6 +52,7 @@ struct i2c_client { struct device dev; struct i2c_adapter *adapter; u16 addr; };
 struct i2c_board_info { u16 addr; int irq; const char *type; };
 struct x86_i2c_client_info {
     struct i2c_board_info board_info;
+    bool (*skip)(struct i2c_adapter *adap);
     const char *adapter_path;
     int irq_data;
 };
@@ -103,6 +120,39 @@ static struct device *bus_find_device(const int *bus, const void *start,
     return &existing.dev;
 }
 
+struct acpi_device { const char *hid; int handle; };
+static struct acpi_device mock_bus, sibling;
+static bool no_bus;
+static unsigned int sta_reads;
+#define ACPI_COMPANION(dev) (no_bus ? NULL : &mock_bus)
+#define ACPI_FAILURE(rc) ((rc) != 0)
+#define acpi_device_hid(adev) ((adev)->hid)
+
+static int acpi_bus_get_status_handle(int status, unsigned long long *value)
+{
+    sta_reads++;
+    if (status < 0)
+        return -EIO;
+    *value = status;
+    return 0;
+}
+
+static int acpi_dev_for_each_child(struct acpi_device *parent,
+                                   int (*fn)(struct acpi_device *, void *), void *data)
+{
+    assert(parent == &mock_bus);
+    return fn(&sibling, data);
+}
+
+static int device_for_each_child(struct device *parent, void *data,
+                                 int (*fn)(struct device *, void *))
+{
+    assert(parent == &adapter.dev && !fn(&unrelated, data));
+    if (have_existing && existing.adapter == &adapter)
+        return fn(&existing.dev, data);
+    return 0;
+}
+
 static int x86_acpi_irq_helper_get(const int *data)
 {
     assert(data);
@@ -122,6 +172,7 @@ static struct i2c_client *i2c_new_client_device(struct i2c_adapter *adap,
 tests = r"""
 static const struct x86_i2c_client_info board[] = {
     { .board_info = { .type = "hid-over-i2c", .addr = 0x38 },
+      .skip = xiaomi_mipad2_skip_touch,
       .adapter_path = "\\_SB_.PCI0.I2C6", .irq_data = 77 },
     { .board_info = { .type = "tfa9890", .addr = 0x34 },
       .adapter_path = "\\_SB_.PCI0.I2C2" },
@@ -132,6 +183,9 @@ static void reset(void)
     assert(!adapter.dev.refs && !existing.dev.refs);
     pci_lookups = acpi_lookups = irq_calls = create_calls = warnings = 0;
     i2c_clients[0] = i2c_clients[1] = NULL;
+    no_bus = false;
+    sta_reads = 0;
+    sibling = (struct acpi_device) { .hid = "ATML1000", .handle = 0 };
     have_adapter = true;
     have_existing = false;
     existing = (struct i2c_client) { .dev.client = &existing,
@@ -192,8 +246,61 @@ static void verify(bool use_pci)
     assert(!irq_calls && !create_calls && !warnings && !i2c_clients[0]);
 }
 
+static void verify_alternate_panels(void)
+{
+    const struct x86_dev_info info = { .i2c_client_info = board };
+    const char *ids[] = { "ATML1000", "FTSC0001" };
+    const int statuses[] = { 0, 8, 15, -1 };
+
+    for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < 4; j++) {
+            reset();
+            sibling.hid = ids[i];
+            sibling.handle = statuses[j];
+            assert(!x86_instantiate_i2c_client(&info, 0));
+            assert(sta_reads == 1 && !adapter.dev.refs && !existing.dev.refs);
+            if (!statuses[j]) {
+                assert(!warnings && irq_calls == 1 && create_calls == 1);
+                continue;
+            }
+            assert(warnings == 1 && !irq_calls && !create_calls && !i2c_clients[0]);
+            assert(!x86_instantiate_i2c_client(&info, 1));
+            assert(irq_calls == 1 && create_calls == 1 && i2c_clients[1] == &created);
+        }
+    }
+    for (int addr = 0x4a; addr <= 0x4b; addr++) {
+        reset();
+        have_existing = true;
+        existing.addr = addr;
+        irq_result = -EBUSY;
+        assert(!x86_instantiate_i2c_client(&info, 0));
+        assert(warnings == 1 && !irq_calls && !create_calls && !i2c_clients[0]);
+        assert(!adapter.dev.refs && !existing.dev.refs);
+        irq_result = 0;
+        assert(!x86_instantiate_i2c_client(&info, 1));
+        assert(irq_calls == 1 && create_calls == 1 && i2c_clients[1] == &created);
+        reset();
+        existing.adapter = &other_adapter;
+        existing.addr = addr;
+        have_existing = true;
+        assert(!x86_instantiate_i2c_client(&info, 0));
+        assert(!warnings && irq_calls == 1 && create_calls == 1);
+    }
+    reset();
+    sibling.hid = "ATML1001";
+    sibling.handle = 15;
+    assert(!x86_instantiate_i2c_client(&info, 0));
+    assert(!sta_reads && !warnings && irq_calls == 1 && create_calls == 1);
+    reset();
+    no_bus = true;
+    assert(!x86_instantiate_i2c_client(&info, 0));
+    assert(warnings == 1 && !irq_calls && !create_calls && !adapter.dev.refs);
+    puts("PASS: alternate panel GPIO ownership; unrelated clients still probe");
+}
+
 int main(void)
 {
+    verify_alternate_panels();
     verify(false);
     verify(true);
     puts("PASS: duplicate FTSC1000 leaves IRQ untouched; fallback and errors keep refcounts");
