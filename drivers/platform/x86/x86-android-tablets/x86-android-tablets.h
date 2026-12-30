@@ -51,6 +51,7 @@ struct x86_acpi_irq_data {
 /* Structs to describe devices to instantiate */
 struct x86_i2c_client_info {
 	struct i2c_board_info board_info;
+	bool (*skip)(struct i2c_adapter *adap);
 	char *adapter_path;
 	struct x86_acpi_irq_data irq_data;
 };
