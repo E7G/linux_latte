@@ -1,5 +1,40 @@
 # Mi Pad 2 7.2 combined qualification
 
+## 2026-12-31: devguard1 physical one-shot
+
+The locally built kernel was 7.2.15-mipad2-integrated-devguard1 from
+[c763926b0](https://github.com/E7G/linux_latte/commit/c763926b0bfdcc299bf6626b15568761052615d0),
+Clang 23.1.7, xiaomipad2_defconfig, LLVM=1 LLVM_IAS=1 ARCH=x86_64
+LOCALVERSION=-devguard1. Its bzImage SHA-256 was
+fd5f0b8f97d42e6e05577a91f65cf363113dabaa2c56f25dd7b24e598563a5e7.
+The [cloud build](https://github.com/E7G/linux_latte/actions/runs/52986477240)
+and [cloud UEFI trial](https://github.com/E7G/linux_latte/actions/runs/52991010750)
+tested the same source under a different release suffix, not those exact bytes.
+
+- Hardware: 37 staged module hashes matched the verified set. Signature
+  enforcement was on. Nine running module source versions matched, including
+  AtomISP, both sensors, DW9719, RT5659 and both CHT-WC thermal modules.
+- On this firmware, TCSD, TCSC and the three ATML1000 nodes on I2C6 all
+  reported status zero. One fallback FTSC1000 bound to i2c_hid_of and
+  registered a direct multitouch node. Alternate panel ownership was tested
+  with host fixtures, not by switching the physical panel.
+- The speaker routes read Left/Right with DAC_REF selected. Control queries
+  showed front OV5693 (0 degrees), rear T4KA3 (270 degrees) and lens focus.
+  This checks interfaces, not touch gestures, acoustics or captured images.
+- With the tablet awake and connected by USB, the 13-second thermal netlink
+  observer saw zero TZ00 samples on LPAT31 and seven on devguard1 (1.919 to
+  2.133 seconds apart). In five subsequent reads, TZ00 tracked SYSTEMP2
+  within 9 millidegrees C, versus a constant zero on LPAT31 after return.
+  This measures consistency, not absolute sensor accuracy or thermal trips.
+- The trial consumed next_entry. The following normal reboot selected LPAT31.
+  After removing just the trial stanza, grubenv, grub.cfg and custom.cfg
+  matched their original SHA-256 values. Both boots passed the passive
+  hardware audit, with no failed system units or Btrfs device errors.
+
+This run did not test suspend or validate subsequent commits. The existing
+GPO4 and intel-spi probe errors appeared on both kernels. LPAT31 remains the
+physical default.
+
 ## Historical qualification (2026-11-28)
 
 The combined candidate is kernel commit
