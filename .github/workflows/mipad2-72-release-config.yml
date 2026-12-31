@@ -9,6 +9,7 @@ on:
       - drivers/acpi/x86/utils.c
       - drivers/mfd/intel_soc_pmic_chtwc.c
       - drivers/acpi/video_detect.c
+      - drivers/media/pci/intel/ipu-bridge.c
       - drivers/staging/media/atomisp/pci/atomisp_csi2_bridge.c
       - sound/soc/intel/boards/cht_bsw_rt5659.c
       - fix_file/tests/mipad2-dapm-init-test.py
@@ -37,6 +38,7 @@ on:
       - drivers/acpi/x86/utils.c
       - drivers/mfd/intel_soc_pmic_chtwc.c
       - drivers/acpi/video_detect.c
+      - drivers/media/pci/intel/ipu-bridge.c
       - drivers/staging/media/atomisp/pci/atomisp_csi2_bridge.c
       - sound/soc/intel/boards/cht_bsw_rt5659.c
       - fix_file/tests/mipad2-dapm-init-test.py

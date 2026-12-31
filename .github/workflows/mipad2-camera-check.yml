@@ -14,6 +14,9 @@ on:
       - 'drivers/media/i2c/dw9719.c'
       - 'drivers/media/i2c/ov5693.c'
       - 'drivers/media/i2c/t4ka3.c'
+      - 'drivers/media/pci/intel/ipu-bridge.c'
+      - 'drivers/staging/media/atomisp/pci/atomisp_csi2_bridge.c'
+      - 'fix_file/tests/mipad2-ipu-vcm-host-test.py'
       - 'drivers/media/v4l2-core/v4l2-cci.c'
       - 'drivers/staging/media/atomisp/pci/atomisp_v4l2.c'
       - 'drivers/staging/media/atomisp/pci/atomisp_cmd.c'
@@ -113,6 +116,10 @@ jobs:
         run: |
           sh -n fix_file/tests/mipad2-hardware-smoke.sh
           python3 -B fix_file/tests/mipad2-passive-camera-audit-test.py
+      - name: Keep firmware SSDB lens codes independent of the AtomISP DW9761
+        run: |
+          CC=gcc python3 -B fix_file/tests/mipad2-ipu-vcm-host-test.py
+          CC="clang -fsanitize=undefined -fsanitize-trap=undefined" python3 -OB fix_file/tests/mipad2-ipu-vcm-host-test.py
       - name: Verify Mi Pad 2 OV5693 power timing and bounded chip-ID retry
         run: |
           CC=gcc python3 -B fix_file/tests/mipad2-ov5693-first-probe-host-test.py
@@ -187,10 +194,12 @@ jobs:
           grep -qx 'CONFIG_VIDEO_OV5693=m' out/.config
           grep -qx 'CONFIG_VIDEO_T4KA3=m' out/.config
           grep -qx 'CONFIG_VIDEO_DW9719=m' out/.config
+          grep -qx 'CONFIG_IPU_BRIDGE=y' out/.config
           grep -qx 'CONFIG_VIDEO_ATOMISP=m' out/.config
           grep -qx 'CONFIG_U_SERIAL_CONSOLE=y' out/.config
           make O=out LLVM=1 ARCH=x86_64 W=1 -j"$(nproc)" \
             drivers/media/i2c/dw9719.o drivers/media/i2c/ov5693.o drivers/media/i2c/t4ka3.o \
+            drivers/media/pci/intel/ipu-bridge.o drivers/staging/media/atomisp/pci/atomisp_csi2_bridge.o \
             drivers/media/v4l2-core/v4l2-cci.o \
             drivers/staging/media/atomisp/pci/atomisp_v4l2.o drivers/staging/media/atomisp/pci/atomisp_cmd.o \
             drivers/staging/media/atomisp/pci/atomisp_ioctl.o drivers/usb/dwc3/gadget.o \
