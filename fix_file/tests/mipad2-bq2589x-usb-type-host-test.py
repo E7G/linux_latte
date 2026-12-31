@@ -26,7 +26,7 @@ def function(name):
 
 defs = "\n".join(
     extract(r"^#define " + name + r"[ \t][^\n]*")
-    for name in ("BQ25890_STATUS_REG", "BQ25890_STATUS_VBUS",
+    for name in ("BQ25890_MANUFACTURER", "BQ25890_STATUS_REG", "BQ25890_STATUS_VBUS",
                  "BQ25890_STATUS_CHG", "BQ25890_STATUS_PG", "BQ25890_STATUS_VSYS",
                  "BQ25890_FAULT_REG", "BQ25890_FAULT_BOOST", "BQ25890_FAULT_CHG",
                  "BQ25890_FAULT_BAT", "BQ25890_FAULT_NTC", "BQ25890_FAULT_LATCHED")
@@ -34,8 +34,14 @@ defs = "\n".join(
 decls = "\n".join(
     extract(r"^" + name + r" \{\n.*?^\};")
     for name in ("enum bq25890_chip_version", "enum bq25890_fields",
-                 "struct bq25890_state")
+                 "enum bq25890_status", "enum bq25890_chrg_fault",
+                 "enum bq25890_ntc_fault", "enum bq25895_ntc_fault",
+                 "struct bq25890_init_data", "struct bq25890_state")
 )
+# Use symbolic names only; this fixture does not simulate sysfs numeric IDs.
+getter = function("bq25890_power_supply_get_property")
+properties = sorted(set(re.findall(r"\bPOWER_SUPPLY_PROP_\w+", getter)))
+results = sorted(set(re.findall(r"\bPOWER_SUPPLY_(?:HEALTH|STATUS|CHARGE_TYPE)_\w+", getter)))
 production = "\n".join(function(name) for name in (
     "bq25890_has_usb_detection",
     "bq25890_decode_usb_type",
@@ -44,6 +50,9 @@ production = "\n".join(function(name) for name in (
     "bq25890_get_chip_state",
     "bq25890_apply_chip_state",
     "__bq25890_handle_irq",
+    "bq25890_is_adc_property",
+    "bq25890_update_state",
+    "bq25890_power_supply_get_property",
     "bq25890_set_online",
     "bq25890_suspend",
     "bq25890_resume",
@@ -74,12 +83,14 @@ enum power_supply_usb_type {
 
 enum irq_result { IRQ_NONE, IRQ_HANDLED };
 typedef enum irq_result irqreturn_t;
-enum {
-    NTC_FAULT_COLD = 5,
-    NTC_FAULT_HOT = 6,
-    BQ25895_NTC_FAULT_BUCK_COLD = 1,
-    BQ25895_NTC_FAULT_BUCK_HOT = 2,
-};
+enum power_supply_property { """ + ", ".join(properties) + r""" };
+enum { """ + ", ".join(results) + r""" };
+union power_supply_propval { int intval; const char *strval; };
+struct power_supply { struct bq25890_device *bq; };
+#define power_supply_get_drvdata(psy) ((psy)->bq)
+#define power_supply_get_property_from_supplier(...) (-ENODEV)
+#define bq25890_find_val(val, table) (val)
+static const char *const bq25890_chip_name[4] = { "stub" };
 """ + defs + "\n" + decls + r"""
 
 struct stub {
@@ -102,6 +113,8 @@ struct stub {
     unsigned int adc_writes;
     unsigned int hiz_writes;
     int adc;
+    unsigned int starts, polls, samples;
+    int start_error, poll_error;
     int fields[F_MAX_FIELDS];
     bool require_lock;
 };
@@ -132,6 +145,8 @@ struct bq25890_device {
     struct stub *charger;
     struct stub *dev;
     struct bq25890_state state;
+    struct bq25890_init_data init_data;
+    struct stub *rmap_fields[F_MAX_FIELDS];
     bool force_hiz;
     bool adc_paused;
     bool resume_pending;
@@ -183,6 +198,10 @@ static int bq25890_field_read(struct bq25890_device *bq, enum bq25890_fields id)
 {
     struct stub *map = bq->rmap;
 
+    if (id == F_ICHGR || id == F_TSPCT || id == F_BATV) {
+        map->samples++;
+        return map->fields[id];
+    }
     assert(id == F_EN_HIZ);
     record_read(map, 'H');
     map->field_reads++;
@@ -197,6 +216,10 @@ static int bq25890_field_write(struct bq25890_device *bq, enum bq25890_fields id
     if (map->write_error)
         return map->write_error;
     switch (id) {
+    case F_CONV_START:
+        assert(val == 1);
+        map->starts++;
+        return map->start_error;
     case F_CONV_RATE:
         map->adc = val;
         map->adc_writes++;
@@ -210,6 +233,11 @@ static int bq25890_field_write(struct bq25890_device *bq, enum bq25890_fields id
     }
     return 0;
 }
+
+#define regmap_field_read_poll_timeout(map, val, cond, delay, timeout) \
+    ({ assert((delay) == 25000 && (timeout) == 1000000); \
+       (map)->polls++; (val) = !!(map)->poll_error; \
+       (cond) ? 0 : (map)->poll_error; })
 
 static void power_supply_changed(struct stub *charger)
 {
@@ -517,10 +545,72 @@ static void verify_fault_during_resume(bool user_hiz)
     assert(hw.events == event_count + 1 && hw.warnings == 2);
 }
 
+static void verify_adc_properties(enum bq25890_chip_version chip)
+{
+    static const struct {
+        enum power_supply_property prop;
+        int sample;
+    } cases[] = {
+        { POWER_SUPPLY_PROP_VOLTAGE_NOW, 3904000 },
+        { POWER_SUPPLY_PROP_CURRENT_NOW, -150000 },
+        { POWER_SUPPLY_PROP_TEMP, 42 }, /* lookup stub returns the index */
+    };
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(cases); i++) {
+        for (int mode = 0; mode < 3; mode++) {
+            struct stub hw = { .reg0b = mode ? 0x34 : 0, .require_lock = true };
+            struct bq25890_device bq = {
+                .chip_version = chip, .rmap = &hw, .charger = &hw, .dev = &hw,
+                .rmap_fields[F_CONV_START] = &hw,
+            };
+            struct device dev = { .bq = &bq };
+            struct power_supply psy = { .bq = &bq };
+            union power_supply_propval val = { .intval = -1 };
+            bool oneshot = mode != 1;
+
+            hw.fields[F_EN_HIZ] = mode == 2;
+            hw.fields[F_BATV] = 80;
+            hw.fields[F_ICHGR] = 3;
+            hw.fields[F_TSPCT] = 42;
+            assert(!bq25890_get_chip_state(&bq, &bq.state, NULL));
+            if (oneshot) {
+                hw.start_error = -EREMOTEIO;
+                assert(bq25890_power_supply_get_property(&psy, cases[i].prop, &val) == -ENODATA);
+                assert(hw.starts == 1 && !hw.polls && !hw.samples && val.intval == -1);
+                hw.start_error = 0;
+                for (int fault = 0; fault < 2; fault++) {
+                    hw.poll_error = fault ? -EIO : -ETIMEDOUT;
+                    assert(bq25890_power_supply_get_property(&psy, cases[i].prop, &val) == -ENODATA);
+                    assert(!hw.samples && val.intval == -1 && !bq.lock.held);
+                }
+                hw.poll_error = 0;
+            }
+            assert(!bq25890_power_supply_get_property(&psy, cases[i].prop, &val));
+            assert(val.intval == cases[i].sample && hw.samples == 1);
+            assert(hw.starts == (oneshot ? 4u : 0u) && hw.polls == (oneshot ? 3u : 0u));
+            assert(!bq25890_suspend(&dev));
+            assert(bq25890_power_supply_get_property(&psy, cases[i].prop, &val) == -ENODATA);
+            assert(!bq25890_power_supply_get_property(&psy, POWER_SUPPLY_PROP_ONLINE, &val));
+            assert(val.intval == !oneshot && hw.samples == 1 && !bq.lock.held);
+            assert(hw.starts == (oneshot ? 4u : 0u) && hw.adc_writes == 1);
+            hw.reg_error = -EIO;
+            assert(bq25890_resume(&dev) == -EIO);
+            assert(bq25890_power_supply_get_property(&psy, cases[i].prop, &val) == -ENODATA);
+            assert(bq.resume_pending && hw.samples == 1 && !bq.lock.held);
+            hw.reg_error = 0;
+            assert(!bq25890_power_supply_get_property(&psy, cases[i].prop, &val));
+            assert(val.intval == cases[i].sample && hw.samples == 2);
+            assert(!bq.resume_pending && !bq.lock.held && !hw.hiz_writes);
+            assert(hw.starts == (oneshot ? 5u : 0u) && hw.adc_writes == 2);
+        }
+    }
+}
+
 int main(void)
 {
     for (enum bq25890_chip_version chip = BQ25890; chip <= BQ25896; chip++) {
         verify_register(chip);
+        verify_adc_properties(chip);
         verify_reclassification(chip);
         verify_fault_register(chip);
     }
@@ -530,6 +620,7 @@ int main(void)
     verify_sleep_failures();
     verify_fault_during_resume(false);
     verify_fault_during_resume(true);
+    puts("PASS: 36 ADC property/chip/mode combinations, failures, suspend and recovery");
     puts("PASS: BQ2589x USB types, 1024 register states and 256 type transitions");
     puts("PASS: BQ2589x REG0C, 1024 live fault states, latched events and failed reads");
     puts("PASS: BQ2589x suspend/IRQ/resume, HiZ and REG0C recovery");

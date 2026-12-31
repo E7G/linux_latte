@@ -523,25 +523,37 @@ static int bq25890_get_usb_type(struct bq25890_device *bq)
 	return bq25890_decode_usb_type(status);
 }
 
-static void bq25890_update_state(struct bq25890_device *bq,
-				 enum power_supply_property psp,
-				 struct bq25890_state *state)
+static int bq25890_update_state(struct bq25890_device *bq,
+				enum power_supply_property psp,
+				struct bq25890_state *state)
 {
-	bool do_adc_conv;
-	int ret;
+	bool oneshot = false;
+	unsigned int busy;
+	int ret = 0;
 
 	mutex_lock(&bq->lock);
-	/* update state in case we lost an interrupt */
+	/* Update state in case we lost an interrupt. */
 	__bq25890_handle_irq(bq);
 	*state = bq->state;
-	do_adc_conv = (!state->online || state->hiz) && bq25890_is_adc_property(psp);
-	if (do_adc_conv)
-		bq25890_field_write(bq, F_CONV_START, 1);
+	if (bq25890_is_adc_property(psp)) {
+		/* A paused sampler cannot supply a fresh reading. */
+		if (bq->adc_paused || bq->resume_pending) {
+			ret = -ENODATA;
+		} else if (!state->online || state->hiz) {
+			ret = bq25890_field_write(bq, F_CONV_START, 1);
+			oneshot = true;
+		}
+	}
 	mutex_unlock(&bq->lock);
+	if (ret)
+		return -ENODATA;
+	if (!oneshot)
+		return 0;
 
-	if (do_adc_conv)
-		regmap_field_read_poll_timeout(bq->rmap_fields[F_CONV_START],
-			ret, !ret, 25000, 1000000);
+	/* Omit an unavailable reading without dropping the whole uevent. */
+	ret = regmap_field_read_poll_timeout(bq->rmap_fields[F_CONV_START],
+					     busy, !busy, 25000, 1000000);
+	return ret ? -ENODATA : 0;
 }
 
 static int bq25890_power_supply_get_property(struct power_supply *psy,
@@ -552,7 +564,9 @@ static int bq25890_power_supply_get_property(struct power_supply *psy,
 	struct bq25890_state state;
 	int ret;
 
-	bq25890_update_state(bq, psp, &state);
+	ret = bq25890_update_state(bq, psp, &state);
+	if (ret)
+		return ret;
 
 	switch (psp) {
 	case POWER_SUPPLY_PROP_STATUS:

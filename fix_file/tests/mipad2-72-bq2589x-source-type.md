@@ -110,3 +110,25 @@ No intermediate state is published. The host fixture calls the production
 resume/IRQ paths with and without HiZ and checks both clear-on-read events,
 no premature ADC/notification, an unchanged final status, and an idle IRQ
 after recovery. This test does not exercise physical I2C or system sleep.
+
+## ADC read failures and the system sleep pause
+
+The earlier IRQ tests covered continuous conversion, not one-shot requests
+from the power-supply getter. Without external power or in HiZ, that getter
+used to ignore both the conversion-start write result and the completion
+poll result. It could then return an old register value as a successful
+voltage, charge-current or temperature sample. It could also initiate a new
+one-shot while the ADC was paused for system sleep.
+
+The getter now reports ENODATA for these three properties if the one-shot
+fails, or the sampler is paused or still awaiting resume recovery. The
+power-supply uevent code skips that unavailable field rather than losing
+the entire event. The completion poll stays outside the state mutex. No
+sampling interval, charge limit, status decoding or fault policy changes.
+
+The host fixture executes the production getter across all four chip
+variants, three properties and three power modes (offline, online, HiZ).
+It checks failed starts, failed polling reads, timeouts, suspend and failed
+resume followed by recovery. The register bank and conversions are modeled;
+the temperature lookup uses a stub. This does not demonstrate an actual
+fault on a tablet or measure battery life.
