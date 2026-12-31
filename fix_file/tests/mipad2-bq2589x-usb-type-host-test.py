@@ -38,11 +38,13 @@ decls = "\n".join(
                  "enum bq25890_ntc_fault", "enum bq25895_ntc_fault",
                  "struct bq25890_init_data", "struct bq25890_state")
 )
+tables = extract(r"^enum bq25890_table_ids \{\n.*?^} bq25890_tables\[\] = \{\n.*?^\};")
 # Use symbolic names only; this fixture does not simulate sysfs numeric IDs.
 getter = function("bq25890_power_supply_get_property")
 properties = sorted(set(re.findall(r"\bPOWER_SUPPLY_PROP_\w+", getter)))
 results = sorted(set(re.findall(r"\bPOWER_SUPPLY_(?:HEALTH|STATUS|CHARGE_TYPE)_\w+", getter)))
 production = "\n".join(function(name) for name in (
+    "bq25890_find_val",
     "bq25890_has_usb_detection",
     "bq25890_decode_usb_type",
     "bq25890_get_usb_type",
@@ -67,6 +69,7 @@ code = r"""
 #include <string.h>
 
 typedef uint8_t u8;
+typedef uint32_t u32;
 #define BIT(n) (1U << (n))
 #define GENMASK(h, l) ((BIT((h) + 1) - 1) & ~(BIT(l) - 1))
 #define FIELD_GET(mask, value) (((value) & (mask)) >> __builtin_ctz(mask))
@@ -89,9 +92,8 @@ union power_supply_propval { int intval; const char *strval; };
 struct power_supply { struct bq25890_device *bq; };
 #define power_supply_get_drvdata(psy) ((psy)->bq)
 #define power_supply_get_property_from_supplier(...) (-ENODEV)
-#define bq25890_find_val(val, table) (val)
 static const char *const bq25890_chip_name[4] = { "stub" };
-""" + defs + "\n" + decls + r"""
+""" + defs + "\n" + decls + "\n" + tables + r"""
 
 struct stub {
     unsigned int reg0b;
@@ -113,6 +115,8 @@ struct stub {
     unsigned int adc_writes;
     unsigned int hiz_writes;
     int adc;
+    bool interrupt_ichg;
+    unsigned int jeita_reads;
     unsigned int starts, polls, samples;
     int start_error, poll_error;
     int fields[F_MAX_FIELDS];
@@ -194,10 +198,24 @@ static int regmap_read(struct stub *map, unsigned int reg, unsigned int *value)
     return 0;
 }
 
+static irqreturn_t fire_irq(struct bq25890_device *bq);
+
 static int bq25890_field_read(struct bq25890_device *bq, enum bq25890_fields id)
 {
     struct stub *map = bq->rmap;
 
+    if (id == F_ICHG) {
+        if (map->interrupt_ichg) {
+            map->interrupt_ichg = false;
+            map->reg0c[1] ^= NTC_FAULT_COOL;
+            assert(fire_irq(bq) == IRQ_HANDLED);
+        }
+        return map->fields[id];
+    }
+    if (id == F_JEITA_ISET) {
+        map->jeita_reads++;
+        return map->fields[id];
+    }
     if (id == F_ICHGR || id == F_TSPCT || id == F_BATV) {
         map->samples++;
         return map->fields[id];
@@ -545,6 +563,36 @@ static void verify_fault_during_resume(bool user_hiz)
     assert(hw.events == event_count + 1 && hw.warnings == 2);
 }
 
+/* Toggle COOL via the real IRQ path between status and current reads. */
+static void verify_jeita_snapshot(enum bq25890_chip_version chip)
+{
+    for (int cool = 0; cool <= 1; cool++) {
+        for (int iset = 0; iset <= 1; iset++) {
+            struct stub hw = {
+                .reg0b = 0x34, .reg0c[1] = cool ? NTC_FAULT_COOL : 0,
+                .fields[F_ICHG] = 32, .fields[F_JEITA_ISET] = iset,
+                .require_lock = true, .interrupt_ichg = true,
+            };
+            struct bq25890_device bq = {
+                .chip_version = chip, .rmap = &hw, .charger = &hw, .dev = &hw,
+            };
+            struct power_supply psy = { .bq = &bq };
+            union power_supply_propval val;
+            int reduced = iset ? 409600 : 1024000;
+
+            assert(!bq25890_get_chip_state(&bq, &bq.state, NULL));
+            for (int read = 0; read < 2; read++) {
+                assert(!bq25890_power_supply_get_property(&psy,
+                           POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT, &val));
+                assert(val.intval == ((cool ^ read) ? reduced : 2048000));
+                assert(!hw.interrupt_ichg && !bq.lock.held && hw.events == 1);
+                assert(!hw.adc_writes && !hw.hiz_writes && !hw.starts);
+            }
+            assert(hw.jeita_reads == 1);
+        }
+    }
+}
+
 static void verify_adc_properties(enum bq25890_chip_version chip)
 {
     static const struct {
@@ -553,7 +601,7 @@ static void verify_adc_properties(enum bq25890_chip_version chip)
     } cases[] = {
         { POWER_SUPPLY_PROP_VOLTAGE_NOW, 3904000 },
         { POWER_SUPPLY_PROP_CURRENT_NOW, -150000 },
-        { POWER_SUPPLY_PROP_TEMP, 42 }, /* lookup stub returns the index */
+        { POWER_SUPPLY_PROP_TEMP, 510 }, /* TS code 42 */
     };
 
     for (unsigned int i = 0; i < ARRAY_SIZE(cases); i++) {
@@ -611,6 +659,7 @@ int main(void)
     for (enum bq25890_chip_version chip = BQ25890; chip <= BQ25896; chip++) {
         verify_register(chip);
         verify_adc_properties(chip);
+        verify_jeita_snapshot(chip);
         verify_reclassification(chip);
         verify_fault_register(chip);
     }
@@ -620,6 +669,7 @@ int main(void)
     verify_sleep_failures();
     verify_fault_during_resume(false);
     verify_fault_during_resume(true);
+    puts("PASS: 16 COOL transitions during charge-current reads, plus next reads");
     puts("PASS: 36 ADC property/chip/mode combinations, failures, suspend and recovery");
     puts("PASS: BQ2589x USB types, 1024 register states and 256 type transitions");
     puts("PASS: BQ2589x REG0C, 1024 live fault states, latched events and failed reads");

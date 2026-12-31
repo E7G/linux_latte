@@ -130,5 +130,19 @@ The host fixture executes the production getter across all four chip
 variants, three properties and three power modes (offline, online, HiZ).
 It checks failed starts, failed polling reads, timeouts, suspend and failed
 resume followed by recovery. The register bank and conversions are modeled;
-the temperature lookup uses a stub. This does not demonstrate an actual
-fault on a tablet or measure battery life.
+the driver's actual lookup tables are used. This does not demonstrate an
+actual fault on a tablet or measure battery life.
+
+## Charge-current reporting across a COOL transition
+
+Use the NTC status copied under the state lock, as the status and health
+properties already do. Re-reading the shared state after the ICHG register
+read raced an IRQ updating it. This only changes the reported current
+limit, not the charger settings. It does not make multiple hardware
+registers atomic.
+
+The host fixture fires an IRQ during the ICHG read, entering or leaving
+COOL with each JEITA_ISET value on all four variants. The current read
+must use its initial snapshot; the next one must see the transition.
+For ICHG code 32 the values are 2048000 uA normally and 1024000 or
+409600 uA in COOL. No temperature or current is forced on hardware.

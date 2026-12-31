@@ -690,7 +690,7 @@ static int bq25890_power_supply_get_property(struct power_supply *psy,
 		val->intval = bq25890_find_val(ret, TBL_ICHG);
 
 		/* When temperature is too low, charge current is decreased */
-		if (bq->state.ntc_fault == NTC_FAULT_COOL) {
+		if (state.ntc_fault == NTC_FAULT_COOL) {
 			ret = bq25890_field_read(bq, F_JEITA_ISET);
 			if (ret < 0)
 				return ret;
