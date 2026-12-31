@@ -3,7 +3,7 @@ name: Mi Pad 2 7.2 I2C fallback ownership
 on:
   workflow_dispatch:
   push:
-    branches: [fix/mipad2-72-i2c-fallback-irq, codex/mipad2-7.2-integrated]
+    branches: [main, dev]
     paths:
       - drivers/platform/x86/x86-android-tablets/core.c
       - drivers/platform/x86/x86-android-tablets/other.c
@@ -17,7 +17,7 @@ on:
       - fix_file/tests/mipad2-i2c-fallback-host-test.py
       - .github/workflows/mipad2-72-i2c-fallback.yml
   pull_request:
-    branches: [codex/mipad2-7.2-integrated]
+    branches: [main, dev]
     paths:
       - drivers/platform/x86/x86-android-tablets/core.c
       - drivers/platform/x86/x86-android-tablets/other.c

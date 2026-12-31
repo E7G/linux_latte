@@ -1,13 +1,13 @@
 name: Mi Pad 2 7.2 touchscreen smoke
 on:
   pull_request:
-    branches: [codex/mipad2-7.2-integrated]
+    branches: [main, dev]
     paths:
       - fix_file/tests/mipad2-hardware-smoke.sh
       - fix_file/tests/mipad2-touchscreen-smoke-host-test.py
       - .github/workflows/mipad2-touchscreen-smoke.yml
   push:
-    branches: [codex/mipad2-7.2-integrated]
+    branches: [main, dev]
     paths:
       - fix_file/tests/mipad2-hardware-smoke.sh
       - fix_file/tests/mipad2-touchscreen-smoke-host-test.py

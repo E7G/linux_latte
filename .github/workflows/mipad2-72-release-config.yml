@@ -2,9 +2,14 @@ name: Mi Pad 2 7.2 release kernel configuration
 
 on:
   pull_request:
-    branches: [codex/mipad2-7.2-integrated]
+    branches: [main, dev]
     paths:
       - arch/x86/configs/xiaomipad2_defconfig
+      - drivers/platform/x86/x86-android-tablets/**
+      - drivers/acpi/x86/utils.c
+      - drivers/mfd/intel_soc_pmic_chtwc.c
+      - drivers/acpi/video_detect.c
+      - drivers/staging/media/atomisp/pci/atomisp_csi2_bridge.c
       - sound/soc/intel/boards/cht_bsw_rt5659.c
       - fix_file/tests/mipad2-dapm-init-test.py
       - drivers/acpi/pmic/Kconfig
@@ -25,9 +30,14 @@ on:
       - scripts/mipad2_verify_daily_bundle.py
       - .github/workflows/mipad2-72-release-config.yml
   push:
-    branches: [codex/mipad2-7.2-integrated]
+    branches: [main, dev]
     paths:
       - arch/x86/configs/xiaomipad2_defconfig
+      - drivers/platform/x86/x86-android-tablets/**
+      - drivers/acpi/x86/utils.c
+      - drivers/mfd/intel_soc_pmic_chtwc.c
+      - drivers/acpi/video_detect.c
+      - drivers/staging/media/atomisp/pci/atomisp_csi2_bridge.c
       - sound/soc/intel/boards/cht_bsw_rt5659.c
       - fix_file/tests/mipad2-dapm-init-test.py
       - drivers/acpi/pmic/Kconfig
@@ -66,7 +76,7 @@ on:
       fallback_run:
         description: Completed LPAT31 replay run
         type: string
-        default: '46004200827'
+        default: '48258475468'
 
 permissions:
   contents: read

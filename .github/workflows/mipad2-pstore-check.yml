@@ -6,8 +6,7 @@ on:
       - 'fix_file/tests/mipad2-pstore-report*.py'
       - '.github/workflows/mipad2-pstore-check.yml'
   push:
-    branches:
-      - codex/mipad2-7.2-integrated
+    branches: [main, dev]
     paths:
       - 'fix_file/tests/mipad2-pstore-report*.py'
       - '.github/workflows/mipad2-pstore-check.yml'

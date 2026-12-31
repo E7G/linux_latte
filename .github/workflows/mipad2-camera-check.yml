@@ -2,12 +2,7 @@ name: Mi Pad 2 camera compile check
 
 on:
   push:
-    branches:
-      - main
-      - cachyos-mipad2
-      - codex/mipad2-6.14-integrated
-      - codex/mipad2-7.2-integrated
-      - test/mipad2-camera-20260829
+    branches: [main, dev]
   pull_request:
     paths:
       - 'drivers/hid/hid-sensor-hub.c'

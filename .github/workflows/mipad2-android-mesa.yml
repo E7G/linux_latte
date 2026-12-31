@@ -2,7 +2,7 @@ name: Build Cherryview Android Crocus
 on:
   workflow_dispatch:
   push:
-    branches: [codex/mipad2-7.2-integrated]
+    branches: [main, dev]
     paths: [.github/workflows/mipad2-android-mesa.yml]
 permissions:
   contents: read

@@ -1,6 +1,6 @@
 # Mi Pad 2 7.2 combined qualification
 
-## Exact inputs and repeatable tests
+## Historical qualification (2026-11-28)
 
 The combined candidate is kernel commit
 `603f99209cba3fc41e697890f980f68873f94c52`. It includes the release module
@@ -16,11 +16,15 @@ experiment is not included.
   GRUB consumed the trial entry and kept its saved default. Firmware Secure
   Boot was not enabled for this VM.
 
-Run the full build again from the qualification branch:
+## Build and boot-test a current candidate
+
+Choose `dev` for development or `main` for the stable baseline. Keep
+the same ref for both steps. These commands test the selected source,
+not the historical commit above. They do not install anything.
 
 ```sh
 gh workflow run mipad2-72-release-config.yml -R E7G/linux_latte \
-  --ref codex/mipad2-72-hardware-qualification -F full_build=true
+  --ref dev -F full_build=true
 ```
 
 Once that run publishes its artifact, pass the actual run ID and recorded
@@ -28,13 +32,19 @@ head SHA to the UEFI test:
 
 ```sh
 gh workflow run mipad2-72-release-config.yml -R E7G/linux_latte \
-  --ref codex/mipad2-72-hardware-qualification -F boot_test=true \
+  --ref dev -F boot_test=true \
   -f candidate_run=RUN_ID -f candidate_sha=EXACT_HEAD_SHA \
-  -f fallback_run=46004200827
+  -f fallback_run=48258475468
 ```
 
 The fallback run must publish the pinned LPAT31 replay. If its artifact has
-expired, dispatch the LPAT31 replay again and supply its new run ID.
+expired, dispatch the replay at the fixed tag below, wait for success,
+then supply its new run ID. Do not use a moving branch for the fallback.
+
+```sh
+gh workflow run mipad2-72-daily.yml -R E7G/linux_latte \
+  --ref mipad2-7.2.15-lpat31-cloud-fallback-20261209 -f variant=lpat31
+```
 
 ## Physical tablet, 2026-11-28
 

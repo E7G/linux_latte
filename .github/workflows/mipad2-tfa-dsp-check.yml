@@ -2,18 +2,14 @@ name: Mi Pad 2 TFA9890 DSP compile check
 
 on:
   push:
-    branches:
-      - cachyos-mipad2
-      - codex/mipad2-7.2-integrated
+    branches: [main, dev]
     paths:
       - 'sound/soc/codecs/tfa98xx-xiaomi/**'
       - 'sound/soc/intel/boards/cht_bsw_rt5659.c'
       - 'fix_file/tests/mipad2-tfa-*-test.py'
       - '.github/workflows/mipad2-tfa-dsp-check.yml'
   pull_request:
-    branches:
-      - cachyos-mipad2
-      - codex/mipad2-7.2-integrated
+    branches: [main, dev]
     paths:
       - 'sound/soc/codecs/tfa98xx-xiaomi/**'
       - 'sound/soc/intel/boards/cht_bsw_rt5659.c'

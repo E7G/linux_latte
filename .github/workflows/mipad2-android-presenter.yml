@@ -2,7 +2,7 @@ name: Build MiPad2 Android graphics compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [codex/mipad2-7.2-integrated]
+    branches: [main, dev]
     paths: [.github/workflows/mipad2-android-presenter.yml]
 permissions:
   contents: read

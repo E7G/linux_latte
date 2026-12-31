@@ -3,7 +3,7 @@ name: Build Mi Pad 2 7.2 Android-ready candidate
 on:
   workflow_dispatch:
   push:
-    branches: [codex/mipad2-7.2-integrated]
+    branches: [main, dev]
     paths:
       - .github/workflows/mipad2-72-daily.yml
       - configs/mipad2-72-r8-baseline.config

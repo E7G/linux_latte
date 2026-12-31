@@ -3,7 +3,7 @@ name: Mi Pad 2 7.2 pre-AVX EFI boot
 on:
   workflow_dispatch:
   pull_request:
-    branches: [codex/mipad2-7.2-integrated]
+    branches: [main, dev]
     paths:
       - arch/x86/boot/compressed/Makefile
       - drivers/firmware/efi/libstub/Makefile

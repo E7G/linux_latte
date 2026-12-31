@@ -3,14 +3,7 @@ name: Build Mi Pad2 LPAT integration
 on:
   workflow_dispatch:
   push:
-    branches:
-      - codex/mipad2-7.2-integrated
-      - codex/mipad2-thermal-validation
-      - codex/mipad2-chtwc-thermal
-      - codex/mipad2-lpat4
-      - codex/mipad2-dptf-iio
-      - codex/mipad2-tdsp-lp8556
-      - fix/mipad2-atomisp-payload
+    branches: [main, dev]
     paths:
       - .github/workflows/mipad2-chtwc-adc.yml
       - drivers/iio/adc/intel-chtwc-adc*

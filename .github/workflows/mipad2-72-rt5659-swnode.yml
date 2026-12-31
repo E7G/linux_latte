@@ -2,7 +2,7 @@ name: Mi Pad 2 7.2 RT5659 physical codec and links
 
 on:
   pull_request:
-    branches: [codex/mipad2-7.2-integrated, fix/mipad2-72-rt5659-swnode]
+    branches: [main, dev]
     paths:
       - drivers/platform/x86/x86-android-tablets/other.c
       - include/linux/platform_data/x86/cht-rt5659.h

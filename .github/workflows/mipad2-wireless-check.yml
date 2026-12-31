@@ -7,8 +7,7 @@ on:
       - 'fix_file/tests/mipad2-wireless-smoke-host-test.py'
       - '.github/workflows/mipad2-wireless-check.yml'
   push:
-    branches:
-      - codex/mipad2-7.2-integrated
+    branches: [main, dev]
     paths:
       - 'fix_file/tests/mipad2-hardware-smoke.sh'
       - 'fix_file/tests/mipad2-wireless-smoke-host-test.py'

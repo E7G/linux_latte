@@ -2,7 +2,7 @@ name: Mi Pad 2 suspend safety checks
 
 on:
   pull_request:
-    branches: ['codex/mipad2-7.2-integrated']
+    branches: [main, dev]
     paths:
       - 'fix_file/tests/mipad2-suspend-test.sh'
       - 'fix_file/tests/mipad2-suspend-host-test.py'
@@ -12,7 +12,7 @@ on:
       - 'fix_file/tests/mipad2-pme-inventory*.py'
       - '.github/workflows/mipad2-suspend-host.yml'
   push:
-    branches: ['codex/mipad2-7.2-integrated']
+    branches: [main, dev]
     paths:
       - 'fix_file/tests/mipad2-suspend-test.sh'
       - 'fix_file/tests/mipad2-suspend-host-test.py'
