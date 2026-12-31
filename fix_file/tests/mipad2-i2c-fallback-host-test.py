@@ -26,7 +26,7 @@ if other.count(".skip = xiaomi_mipad2_skip_touch,") != 1 or not re.search(
         r'\.board_info = \{\s*\.type = "hid-over-i2c",\s*\.addr = 0x38,\s*'
         r'\.dev_name = "FTSC1000",[^}]*\},\s*\.adapter_path = "\\\\_SB_\.PCI0\.I2C6",', other, re.S):
     raise SystemExit("missing Mi Pad 2 FTSC1000 guard")
-for name in ("other_panel", "atmel_client", "skip_touch"):
+for name in ("acpi_panel", "atmel_client", "skip_touch"):
     matches = re.findall(r"^static (?:bool|int) __init xiaomi_mipad2_" + name +
                          r"\([^{};]*?^\{\n.*?^\}", other, re.M | re.S)
     if len(matches) != 1:
@@ -122,6 +122,12 @@ static struct device *bus_find_device(const int *bus, const void *start,
 
 struct acpi_device { const char *hid; int handle; };
 static struct acpi_device mock_bus, sibling;
+/* Child order and HIDs in the factory I2C6 namespace. */
+static struct acpi_device panels[] = {
+    { "ATML1000", 0 }, { "FTSC0001", 0 }, { "ATML1000", 0 },
+    { "FTSC1000", 0 }, { "ATML1000", 0 }, { "SYNP1000", 0 },
+};
+static bool full_bus;
 static bool no_bus;
 static unsigned int sta_reads;
 #define ACPI_COMPANION(dev) (no_bus ? NULL : &mock_bus)
@@ -141,7 +147,14 @@ static int acpi_dev_for_each_child(struct acpi_device *parent,
                                    int (*fn)(struct acpi_device *, void *), void *data)
 {
     assert(parent == &mock_bus);
-    return fn(&sibling, data);
+    if (!full_bus)
+        return fn(&sibling, data);
+    for (unsigned i = 0; i < sizeof(panels) / sizeof(*panels); i++) {
+        int ret = fn(&panels[i], data);
+        if (ret)
+            return ret;
+    }
+    return 0;
 }
 
 static int device_for_each_child(struct device *parent, void *data,
@@ -183,7 +196,7 @@ static void reset(void)
     assert(!adapter.dev.refs && !existing.dev.refs);
     pci_lookups = acpi_lookups = irq_calls = create_calls = warnings = 0;
     i2c_clients[0] = i2c_clients[1] = NULL;
-    no_bus = false;
+    no_bus = full_bus = false;
     sta_reads = 0;
     sibling = (struct acpi_device) { .hid = "ATML1000", .handle = 0 };
     have_adapter = true;
@@ -249,10 +262,29 @@ static void verify(bool use_pci)
 static void verify_alternate_panels(void)
 {
     const struct x86_dev_info info = { .i2c_client_info = board };
-    const char *ids[] = { "ATML1000", "FTSC0001" };
+    const char *ids[] = { "ATML1000", "FTSC0001", "FTSC1000" };
     const int statuses[] = { 0, 8, 15, -1 };
 
-    for (int i = 0; i < 2; i++) {
+    /* Hidden TCSD on LPAT31, native Windows TCSD, Android TCS0/TCSC,
+     * and a late sibling after several disabled nodes. No clients yet. */
+    const int masks[] = { 0, 8, 3, 4, 16, 32 };
+    for (unsigned i = 0; i < sizeof(masks) / sizeof(*masks); i++) {
+        reset();
+        full_bus = true;
+        for (unsigned j = 0; j < sizeof(panels) / sizeof(*panels); j++)
+            panels[j].handle = masks[i] & (1U << j) ? 15 : 0;
+        bool fallback = masks[i] == 0 || masks[i] == 32;
+        assert(!x86_instantiate_i2c_client(&info, 0));
+        assert(irq_calls == fallback && create_calls == fallback);
+        assert(i2c_clients[0] == (fallback ? &created : NULL));
+        assert(!adapter.dev.refs && !existing.dev.refs);
+        assert(!x86_instantiate_i2c_client(&info, 1));
+        assert(irq_calls == 1U + fallback && create_calls == 1U + fallback);
+        assert(i2c_clients[1] == &created && !adapter.dev.refs);
+    }
+    puts("PASS: hidden, native, alternate and unrelated I2C6 descriptions");
+
+    for (unsigned i = 0; i < sizeof(ids) / sizeof(*ids); i++) {
         for (int j = 0; j < 4; j++) {
             reset();
             sibling.hid = ids[i];

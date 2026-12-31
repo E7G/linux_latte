@@ -820,12 +820,14 @@ static struct pwm_device *xiaomi_mipad2_led_pwm;
  * and GPO1 pin 20 with TCSD. Never reset a different panel just because
  * 0x38 is free, even if its ACPI device has no I2C client yet.
  */
-static int __init xiaomi_mipad2_other_panel(struct acpi_device *adev, void *data)
+static int __init xiaomi_mipad2_acpi_panel(struct acpi_device *adev, void *data)
 {
 	const char *hid = acpi_device_hid(adev);
 	unsigned long long sta;
 
-	if (strcmp(hid, "ATML1000") && strcmp(hid, "FTSC0001"))
+	/* A visible TCSD owns these pins even before its client exists. */
+	if (strcmp(hid, "FTSC1000") && strcmp(hid, "ATML1000") &&
+	    strcmp(hid, "FTSC0001"))
 		return 0;
 
 	return ACPI_FAILURE(acpi_bus_get_status_handle(adev->handle, &sta)) || sta;
@@ -842,7 +844,7 @@ static bool __init xiaomi_mipad2_skip_touch(struct i2c_adapter *adap)
 {
 	struct acpi_device *bus = ACPI_COMPANION(&adap->dev);
 
-	if (bus && !acpi_dev_for_each_child(bus, xiaomi_mipad2_other_panel, NULL) &&
+	if (bus && !acpi_dev_for_each_child(bus, xiaomi_mipad2_acpi_panel, NULL) &&
 	    !device_for_each_child(&adap->dev, NULL, xiaomi_mipad2_atmel_client))
 		return false;
 
