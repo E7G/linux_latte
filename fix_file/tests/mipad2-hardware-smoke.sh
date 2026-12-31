@@ -589,6 +589,53 @@ else
 fi
 
 # BEGIN MIPAD2_CAMERA_DETAILS
+# Match a unique control and its current value, not a default, range or label.
+mipad2_camera_value() {
+    awk -v key="$1" -v expected="value=$2" '
+        $1 == key {
+            rows++
+            for (i = 2; i <= NF; ++i)
+                if ($i ~ /^value=/) {
+                    values++
+                    if ($i == expected) matched++
+                }
+        }
+        END { exit !(rows == 1 && values == 1 && matched == 1) }
+    '
+}
+
+mipad2_sensor_controls() {
+    if [ -z "$2" ] || ! controls=$(timeout 10 v4l2-ctl -d "$2" --list-ctrls 2>/dev/null); then
+        miss "$1 controls unavailable"
+        return
+    fi
+    if printf '%s\n' "$controls" | mipad2_camera_value camera_orientation "$3"; then
+        printf 'OK   %s camera orientation %s\n' "$1" "$3"
+    else
+        miss "$1 camera orientation"
+    fi
+    if printf '%s\n' "$controls" | mipad2_camera_value camera_sensor_rotation "$4"; then
+        printf 'OK   %s rotation metadata %s degrees\n' "$1" "$4"
+    else
+        miss "$1 rotation metadata"
+    fi
+}
+
+# Entity names can also occur in link descriptions. Check the associated node.
+mipad2_graph_sensor() {
+    printf '%s\n' "$graph" | awk -v sensor="$1" -v node="$2" '
+        $1 == "-" && $2 == "entity" {
+            selected = (tolower($4) == sensor)
+            if (selected) entities++
+        }
+        selected && $1 == "device" && $2 == "node" && $3 == "name" {
+            nodes++
+            if ($4 == node && node != "") matched++
+        }
+        END { exit !(entities == 1 && nodes == 1 && matched == 1) }
+    '
+}
+
 mipad2_camera_details() {
     # Opening even a read-only control fd can resume the lens actuator.
     if [ "${MIPAD2_QUERY_CAMERA_CONTROLS:-0}" != 1 ] &&
@@ -605,28 +652,20 @@ mipad2_camera_details() {
         else
             miss 'DW9761/DW9719 V4L2_CID_FOCUS_ABSOLUTE'
         fi
-        if [ -n "$t4ka3_node" ] &&
-           controls=$(timeout 10 v4l2-ctl -d "$t4ka3_node" --list-ctrls 2>/dev/null) &&
-           [ -n "$controls" ]; then
-            printf 'OK   T4KA3 controls\n'
-            if printf '%s\n' "$controls" | grep -Eq 'camera_sensor_rotation.*value=270([[:space:]]|$)'; then
-                printf 'OK   T4KA3 rotation metadata 270 degrees\n'
-            else
-                miss 'T4KA3 rotation metadata'
-            fi
-        else
-            miss 'T4KA3 controls unavailable'
-        fi
+        # V4L2_CAMERA_ORIENTATION_BACK = 1, FRONT = 0.
+        mipad2_sensor_controls T4KA3 "$t4ka3_node" 1 270
+        mipad2_sensor_controls OV5693 "$ov5693_node" 0 0
     else
         miss 'v4l2-ctl required for opted-in camera controls'
     fi
 
     if [ -n "$media_node" ] && command -v media-ctl >/dev/null 2>&1 &&
        graph=$(timeout 10 media-ctl -d "$media_node" -p 2>/dev/null) &&
-       printf '%s\n' "$graph" | grep -qi 't4ka3'; then
-        printf 'OK   media graph contains T4KA3\n'
+       mipad2_graph_sensor t4ka3 "$t4ka3_node" &&
+       mipad2_graph_sensor ov5693 "$ov5693_node"; then
+        printf 'OK   media graph matches T4KA3 and OV5693 subdevices\n'
     else
-        miss 'T4KA3 media graph unavailable'
+        miss 'T4KA3/OV5693 media graph unavailable or mismatched'
     fi
 }
 

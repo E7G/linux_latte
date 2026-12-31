@@ -98,10 +98,7 @@ monitor=0，再解除 Stop 检查两颗功放恢复 DSP 输入/时钟及 monitor
 - BQ25890 charger 对应的 USB/Mains power-supply；
 - `als`、`accel_3d`、`gyro_3d`、`magn_3d`、`incli_3d`、`dev_rotation` IIO 设备；
 - 实际 UDC；
-- T4KA3 V4L2 subdev；
-- DW9761/DW9719 VCM、focus control；
-- media graph 中的 T4KA3；
-- T4KA3 controls 与 270° rotation metadata。
+- T4KA3、OV5693 和 DW9761/DW9719 的 V4L2 子设备节点。
 
 运行：
 
@@ -124,7 +121,9 @@ sudo sh fix_file/tests/mipad2-hardware-smoke.sh
 子设备本身会通过驱动唤醒对焦马达，不能把列出控件等同于被动枚举。
 默认的设备存在结果不代表对焦、旋转元数据或画面已验证。
 
-需要查询媒体拓扑和控件而不采集时，显式运行：
+实时检查会核对 DW9761/DW9719 对焦控件、后置 T4KA3（Back，270°）和前置
+OV5693（Front，0°）的方向与旋转元数据，并确认媒体拓扑中的两个实体各自
+指向对应的子设备节点。不依赖固定的 I²C 总线号或子设备编号，不采集画面：
 
 ~~~bash
 sudo MIPAD2_QUERY_CAMERA_CONTROLS=1 \
