@@ -154,7 +154,6 @@ static const char * const ipu_vcm_types[] = {
 	"dw9714",
 	"ad5816",
 	"dw9719",
-	"dw9761",
 	"dw9718",
 	"dw9806b",
 	"wv517s",
